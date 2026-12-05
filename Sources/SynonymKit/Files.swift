@@ -1,0 +1,105 @@
+import Foundation
+
+/// Finding images, picking free names, renaming, and the mark that remembers an image's first name.
+public enum Files {
+    /// Holds an image's first original name. `#S`: iCloud Drive syncs it along with the file.
+    /// The same key as `mac-rename-images.sh`, so the script and the app see each other's work.
+    public static let markKey = "com.manik.renamed-from#S"
+    static let imageExtensions: Set = ["png", "jpg", "jpeg", "heic", "webp", "gif", "tif", "tiff"]
+
+    /// The images among `urls`. A folder gives the images directly inside it, in Finder's order.
+    public static func images(in urls: [URL]) -> [URL] {
+        var seen = Set<String>(), found: [URL] = []
+        for url in urls {
+            let inside = isFolder(url)
+                ? ((try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? [])
+                    .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+                : [url]
+            for file in inside where isImage(file) && seen.insert(file.standardizedFileURL.path).inserted {
+                found.append(file)
+            }
+        }
+        return found
+    }
+
+    /// Where `src` goes when named `name`: same folder and extension, with " 2", " 3"… while that
+    /// name is taken on disk or in `taken` (lowercased paths). Nil when it's the name it has, case aside.
+    public static func target(for src: URL, named name: String, avoiding taken: Set<String> = []) -> URL? {
+        let folder = src.deletingLastPathComponent(), ext = src.pathExtension
+        func named(_ n: String) -> URL { folder.appendingPathComponent(ext.isEmpty ? n : "\(n).\(ext)") }
+        var target = named(name), k = 2
+        while !same(target, src) && (FileManager.default.fileExists(atPath: target.path) || taken.contains(target.path.lowercased())) {
+            target = named("\(name) \(k)")
+            k += 1
+        }
+        return same(target, src) ? nil : target
+    }
+
+    /// Renames without ever overwriting, and marks the image with the name it had.
+    public static func rename(_ src: URL, to dst: URL) throws {
+        try move(src, to: dst)
+        mark(dst, as: src.lastPathComponent)
+    }
+
+    /// Puts back `previousName`, by the same free-name rules; returns where the image is now.
+    /// Back at its first name, the mark goes too, so the image counts as new again.
+    @discardableResult
+    public static func undo(_ url: URL, to previousName: String) throws -> URL {
+        let dst = target(for: url, named: (previousName as NSString).deletingPathExtension) ?? url
+        if dst != url { try move(url, to: dst) }
+        if let first = mark(of: dst), first.lowercased() == dst.lastPathComponent.lowercased() { removeMark(dst) }
+        return dst
+    }
+
+    /// Back to the image's first original name, the one in its mark.
+    @discardableResult
+    public static func restore(_ url: URL) throws -> URL {
+        guard let original = mark(of: url) else { return url }
+        return try undo(url, to: original)
+    }
+
+    // MARK: The mark
+
+    public static func mark(of url: URL) -> String? {
+        url.withUnsafeFileSystemRepresentation { path -> String? in
+            guard let path else { return nil }
+            let size = getxattr(path, markKey, nil, 0, 0, 0)
+            guard size >= 0 else { return nil }
+            var bytes = [UInt8](repeating: 0, count: size)
+            guard getxattr(path, markKey, &bytes, size, 0, 0) == size else { return nil }
+            return String(decoding: bytes, as: UTF8.self)
+        }
+    }
+
+    /// Marks an image as handled. An existing mark stays: it holds the first original name.
+    public static func mark(_ url: URL, as name: String) {
+        guard mark(of: url) == nil else { return }
+        let bytes = Array(name.utf8)
+        _ = url.withUnsafeFileSystemRepresentation { setxattr($0!, markKey, bytes, bytes.count, 0, 0) }
+    }
+
+    static func removeMark(_ url: URL) {
+        _ = url.withUnsafeFileSystemRepresentation { removexattr($0!, markKey, 0) }
+    }
+
+    // MARK: Helpers
+
+    /// `rename(2)` that fails rather than replace an existing file.
+    static func move(_ src: URL, to dst: URL) throws {
+        let result = src.withUnsafeFileSystemRepresentation { s in
+            dst.withUnsafeFileSystemRepresentation { d in renamex_np(s!, d!, UInt32(RENAME_EXCL)) }
+        }
+        if result != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+    }
+
+    static func same(_ a: URL, _ b: URL) -> Bool { a.path.lowercased() == b.path.lowercased() }
+
+    static func isFolder(_ url: URL) -> Bool {
+        (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    }
+
+    static func isImage(_ url: URL) -> Bool {
+        imageExtensions.contains(url.pathExtension.lowercased())
+            && (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true
+    }
+}
