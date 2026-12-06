@@ -42,6 +42,7 @@ struct ContentView: View {
             }
         }
         .frame(minWidth: 560, maxWidth: .infinity, minHeight: 300, maxHeight: .infinity)
+        .modifier(GlassWindow())
         .background(WindowFit(height: fit.height, width: fit.width))
         .dropDestination(for: URL.self) { urls, _ in
             open(urls)
@@ -84,5 +85,21 @@ struct ContentView: View {
         let new = Batch(urls)
         guard new.total > 0 else { return NSSound.beep() }
         show(new)
+    }
+}
+
+/// Liquid Glass for the window's background, toned a quarter of the way away from the text color:
+/// darker in dark mode, lighter in light mode, so names stay clear over any wallpaper.
+private struct GlassWindow: ViewModifier {
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content
+            .background {
+                Rectangle().fill(.clear)
+                    .glassEffect(.regular.tint((colorScheme == .dark ? Color.black : .white).opacity(0.25)), in: .rect)
+                    .ignoresSafeArea()
+            }
+            .containerBackground(.clear, for: .window)
     }
 }

@@ -20,6 +20,7 @@ struct BatchView: View {
         }
         .defaultScrollAnchor(.top, for: .initialOffset)
         .defaultScrollAnchor(.top, for: .sizeChanges)   // the window grows from the top: the first rows stay in view
+        .scrollContentBackground(.hidden)   // the window's material shows through
         .onKeyPress(.space) {
             preview = batch.items.first { $0.id == selection }?.url
             return .handled
