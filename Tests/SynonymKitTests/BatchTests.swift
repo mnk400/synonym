@@ -72,7 +72,7 @@ struct BatchTests {
         await batch.name()
         batch.rename()   // IMG_1 → Fog, IMG_2 → Fog 2; Cat stays and is marked
         let again = Batch([folder], namer: namer)
-        #expect(again.isNothingNew == false && again.previous.count == 4)   // IMG_3 was skipped, so it's new
+        #expect(again.items.count == 1 && again.previous.count == 4)   // IMG_3 was skipped, so it's new
 
         let restore = Batch(restoring: again.previous)
         #expect(restore.phase == .ready)

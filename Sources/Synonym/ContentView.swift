@@ -13,14 +13,11 @@ struct ContentView: View {
 
     var body: some View {
         Group {
-            if let batch, batch.isNothingNew {
-                NothingNewView(batch: batch, back: { show(nil) }, restore: { show(Batch(restoring: batch.previous)) }) {
-                    withAnimation(Self.motion) { batch.addPrevious() }
+            if let batch {
+                BatchView(batch: batch, close: { show(nil) }) {
+                    show(Batch(restoring: batch.previous))
                 }
                 .transition(.opacity)
-            } else if let batch {
-                BatchView(batch: batch) { show(nil) }
-                    .transition(.opacity)
             } else {
                 DropView(dragging: dragging) { choosing = true }
                     .toolbar(removing: .title)
@@ -41,7 +38,7 @@ struct ContentView: View {
                     .transition(.opacity)
             }
         }
-        .frame(minWidth: 560, maxWidth: .infinity, minHeight: 300, maxHeight: .infinity)
+        .frame(minWidth: 560, maxWidth: .infinity, minHeight: fit.height, maxHeight: .infinity)
         .modifier(GlassWindow())
         .background(WindowFit(height: fit.height, width: fit.width))
         .dropDestination(for: URL.self) { urls, _ in
@@ -59,11 +56,13 @@ struct ContentView: View {
         }
     }
 
-    /// The drop zone and Nothing new are a fixed 560 × 300. The list is as tall as its rows, up to ten,
-    /// never shorter than that, and keeps whatever width the person gave it.
+    /// The drop zone is a fixed 560 × 300. The list is as tall as its rows, up to ten, and the previously
+    /// renamed row; never shorter than 300 unless that row is all there is. It keeps the width it was given.
     private var fit: (height: CGFloat, width: CGFloat?) {
-        guard let batch, !batch.isNothingNew else { return (300, 560) }
-        return (max(300, CGFloat(min(batch.items.count, 10)) * 52 + 84), nil)
+        guard let batch else { return (300, 560) }
+        if batch.items.isEmpty { return (100, nil) }   // only the previously renamed row, and no bar
+        let rows = CGFloat(min(batch.items.count, 10)) * 52 + (batch.previous.isEmpty ? 0 : 76)
+        return (max(300, rows + 84), nil)
     }
 
     /// The one motion: a smooth spring, no bounce.

@@ -4,6 +4,7 @@ import SynonymKit
 /// One image: checkbox, thumbnail, the new name over the old one.
 struct ItemRow: View {
     @Binding var item: Batch.Item
+    let kind: Batch.Kind
     let phase: Batch.Phase
     let busy: Bool   // being named right now
     let selected: Bool
@@ -79,7 +80,7 @@ struct ItemRow: View {
         switch item.status {
         case .pending: Text(item.id.lastPathComponent)
         case .proposed: Text(phase == .done ? "Not renamed" : item.id.lastPathComponent)
-        case .unchanged: Text("Already well named")
+        case .unchanged: Text(kind == .restore ? "Has its original name" : "Already well named")
         case .skipped(let reason): Text("Skipped · \(reason)")
         case .renamed: Text("was \(item.id.lastPathComponent)")
         case .undone: Text("Name put back")

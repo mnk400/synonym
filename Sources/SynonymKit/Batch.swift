@@ -93,9 +93,6 @@ public final class Batch {
     /// The image being named right now: naming goes in order, one at a time.
     public var current: Item.ID? { phase == .naming ? items.first { $0.status == .pending }?.id : nil }
 
-    /// Everything given was renamed before.
-    public var isNothingNew: Bool { items.isEmpty && !previous.isEmpty }
-
     /// Adds the images among `urls`; those handled before wait in `previous` unless `again`.
     public func add(_ urls: [URL], again: Bool = false) {
         let known = Set(items.map(\.id) + previous)

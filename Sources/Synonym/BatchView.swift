@@ -6,6 +6,7 @@ import SynonymKit
 struct BatchView: View {
     @Bindable var batch: Batch
     let close: () -> Void
+    let restore: () -> Void
     @State private var selection: URL?
     @State private var preview: URL?
     @Environment(\.undoManager) private var undoManager
@@ -13,9 +14,15 @@ struct BatchView: View {
     var body: some View {
         List(selection: $selection) {
             ForEach($batch.items) { $item in
-                ItemRow(item: $item, phase: batch.phase, busy: batch.current == item.id, selected: selection == item.id) {
+                ItemRow(item: $item, kind: batch.kind, phase: batch.phase, busy: batch.current == item.id, selected: selection == item.id) {
                     if !batch.putBack(item.id) { NSSound.beep() }
                 }
+            }
+            if !batch.previous.isEmpty && batch.phase != .done {
+                PreviousRow(images: batch.previous, restore: restore) {
+                    withAnimation(ContentView.motion) { batch.addPrevious() }
+                }
+                .listRowSeparator(.hidden)
             }
         }
         .defaultScrollAnchor(.top, for: .initialOffset)
@@ -26,7 +33,9 @@ struct BatchView: View {
             return .handled
         }
         .quickLookPreview($preview, in: batch.items.map(\.url))
-        .safeAreaBar(edge: .bottom) { BatchBar(batch: batch, close: close) }
+        .safeAreaBar(edge: .bottom) {
+            if !batch.items.isEmpty { BatchBar(batch: batch, close: close) }   // only previously renamed: nothing to do here
+        }
         .toolbar {
             ToolbarItem(placement: .navigation) { BackButton(action: close) }
             ToolbarSpacer(.flexible)   // a toolbar, so the title and subtitle stack like Mail's
@@ -98,19 +107,12 @@ private struct BatchBar: View {
                     .frame(width: 120)
             }
         case .ready:
-            HStack(spacing: 4) {
-                let notes = [
-                    batch.unchanged > 0 ? String(localized: "\(batch.unchanged) already well named") : nil,
-                    batch.skipped > 0 ? String(localized: "\(batch.skipped) skipped") : nil,
-                ].compactMap(\.self)
-                if !notes.isEmpty {
-                    Text(notes.joined(separator: " · ") + (batch.previous.isEmpty ? "" : " ·"))
-                }
-                if !batch.previous.isEmpty {
-                    RenameAgain(count: batch.previous.count) { batch.addPrevious() }
-                        .padding(.leading, notes.isEmpty ? -6 : 0)   // the text lines up; only the highlight sticks out
-                }
-            }
+            Text([
+                batch.unchanged == 0 ? nil
+                    : batch.kind == .restore ? (batch.unchanged == 1 ? "1 has its original name" : String(localized: "\(batch.unchanged) have their original names"))
+                    : String(localized: "\(batch.unchanged) already well named"),
+                batch.skipped > 0 ? String(localized: "\(batch.skipped) skipped") : nil,
+            ].compactMap(\.self).joined(separator: " · "))
         case .done where batch.reopened:
             Text("\(batch.renamed) renamed")   // a count, not an outcome: nothing just happened
         case .done:
@@ -124,45 +126,6 @@ private struct BatchBar: View {
                 Image(systemName: batch.failed == 0 ? "checkmark" : "exclamationmark.triangle")
                     .foregroundStyle(batch.failed == 0 ? .green : .orange)
             }
-        }
-    }
-}
-
-/// "18 previously renamed", which turns into "Rename Again" while the pointer is over it.
-private struct RenameAgain: View {
-    let count: Int
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            ZStack {   // both laid out, so the width doesn't jump
-                Text("\(count) previously renamed")
-                    .opacity(hovering ? 0 : 1)
-                Label("Rename Again", systemImage: "arrow.clockwise")
-                    .foregroundStyle(.primary)
-                    .opacity(hovering ? 1 : 0)
-            }
-        }
-        .buttonStyle(Highlight(on: hovering))
-        .onHover { hovering = $0 }
-        .animation(.smooth(duration: 0.2), value: hovering)
-        .help("Name these \(plural(count, "image")) again and add them to the list")
-        .accessibilityLabel("Rename \(plural(count, "previously renamed image")) again")
-    }
-
-    private struct Highlight: ButtonStyle {
-        let on: Bool
-        func makeBody(configuration: Configuration) -> some View {
-            configuration.label
-                .padding(.horizontal, 6)
-                .padding(.vertical, 3)
-                .background {
-                    Capsule()
-                        .fill(configuration.isPressed ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.fill.tertiary))
-                        .opacity(on || configuration.isPressed ? 1 : 0)
-                }
-                .contentShape(.capsule)
         }
     }
 }
