@@ -23,8 +23,7 @@ struct NothingNewView: View {
         .toolbar(removing: .title)
         .toolbar {
             ToolbarItem(placement: .navigation) {
-                Button("Back", systemImage: "chevron.left", action: back)
-                    .keyboardShortcut(.cancelAction)
+                BackButton(action: back)
             }
         }
     }

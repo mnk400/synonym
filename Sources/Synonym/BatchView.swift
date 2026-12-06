@@ -27,7 +27,10 @@ struct BatchView: View {
         }
         .quickLookPreview($preview, in: batch.items.map(\.url))
         .safeAreaBar(edge: .bottom) { BatchBar(batch: batch, close: close) }
-        .toolbar { ToolbarSpacer(.flexible) }   // a toolbar, so the title and subtitle stack like Mail's
+        .toolbar {
+            ToolbarItem(placement: .navigation) { BackButton(action: close) }
+            ToolbarSpacer(.flexible)   // a toolbar, so the title and subtitle stack like Mail's
+        }
         .navigationTitle(title)
         .navigationSubtitle(subtitle)
         .task(id: batch.round) { await batch.name() }
@@ -58,11 +61,8 @@ private struct BatchBar: View {
             Spacer()
             switch batch.phase {
             case .naming:
-                Button("Cancel", action: close)
-                    .keyboardShortcut(.cancelAction)
+                EmptyView()   // Back stops it
             case .ready:
-                Button("Cancel", action: close)
-                    .keyboardShortcut(.cancelAction)
                 if batch.toRename > 0 {
                     Button(batch.kind == .restore ? "Restore \(batch.toRename)" : "Rename \(batch.toRename)") { batch.rename() }
                         .buttonStyle(.glassProminent)
@@ -82,6 +82,7 @@ private struct BatchBar: View {
             }
         }
         .controlSize(.large)
+        .frame(minHeight: 28)   // a large button's height, so the bar doesn't move when one appears
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
     }
