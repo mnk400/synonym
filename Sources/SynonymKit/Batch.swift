@@ -55,6 +55,9 @@ public final class Batch {
         phase = .ready
     }
 
+    /// The image being named right now: naming goes in order, one at a time.
+    public var current: Item.ID? { phase == .naming ? items.first { $0.status == .pending }?.id : nil }
+
     /// Everything given was renamed before.
     public var isNothingNew: Bool { items.isEmpty && !previous.isEmpty }
 

@@ -13,11 +13,13 @@ struct BatchView: View {
     var body: some View {
         List(selection: $selection) {
             ForEach($batch.items) { $item in
-                ItemRow(item: $item, phase: batch.phase, selected: selection == item.id) {
+                ItemRow(item: $item, phase: batch.phase, busy: batch.current == item.id, selected: selection == item.id) {
                     if !batch.putBack(item.id) { NSSound.beep() }
                 }
             }
         }
+        .defaultScrollAnchor(.top, for: .initialOffset)
+        .defaultScrollAnchor(.top, for: .sizeChanges)   // the window grows from the top: the first rows stay in view
         .onKeyPress(.space) {
             preview = batch.items.first { $0.id == selection }?.url
             return .handled
@@ -90,17 +92,17 @@ private struct BatchBar: View {
                     .frame(width: 120)
             }
         case .ready:
-            HStack(spacing: 8) {
+            HStack(spacing: 4) {
                 let notes = [
                     batch.unchanged > 0 ? String(localized: "\(batch.unchanged) already well named") : nil,
                     batch.skipped > 0 ? String(localized: "\(batch.skipped) skipped") : nil,
-                    batch.previous.isEmpty ? nil : String(localized: "\(batch.previous.count) previously renamed"),
                 ].compactMap(\.self)
-                Text(notes.joined(separator: " · "))
+                if !notes.isEmpty {
+                    Text(notes.joined(separator: " · ") + (batch.previous.isEmpty ? "" : " ·"))
+                }
                 if !batch.previous.isEmpty {
-                    Button("Rename Again") { batch.addPrevious() }
-                        .controlSize(.small)
-                        .help("Name these \(plural(batch.previous.count, "image")) again and add them to the list")
+                    RenameAgain(count: batch.previous.count) { batch.addPrevious() }
+                        .padding(.leading, notes.isEmpty ? -6 : 0)   // the text lines up; only the highlight sticks out
                 }
             }
         case .done:
@@ -114,6 +116,45 @@ private struct BatchBar: View {
                 Image(systemName: batch.failed == 0 ? "checkmark" : "exclamationmark.triangle")
                     .foregroundStyle(batch.failed == 0 ? .green : .orange)
             }
+        }
+    }
+}
+
+/// "18 previously renamed", which turns into "Rename Again" while the pointer is over it.
+private struct RenameAgain: View {
+    let count: Int
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {   // both laid out, so the width doesn't jump
+                Text("\(count) previously renamed")
+                    .opacity(hovering ? 0 : 1)
+                Label("Rename Again", systemImage: "arrow.clockwise")
+                    .foregroundStyle(.primary)
+                    .opacity(hovering ? 1 : 0)
+            }
+        }
+        .buttonStyle(Highlight(on: hovering))
+        .onHover { hovering = $0 }
+        .animation(.smooth(duration: 0.2), value: hovering)
+        .help("Name these \(plural(count, "image")) again and add them to the list")
+        .accessibilityLabel("Rename \(plural(count, "previously renamed image")) again")
+    }
+
+    private struct Highlight: ButtonStyle {
+        let on: Bool
+        func makeBody(configuration: Configuration) -> some View {
+            configuration.label
+                .padding(.horizontal, 6)
+                .padding(.vertical, 3)
+                .background {
+                    Capsule()
+                        .fill(configuration.isPressed ? AnyShapeStyle(.fill.secondary) : AnyShapeStyle(.fill.tertiary))
+                        .opacity(on || configuration.isPressed ? 1 : 0)
+                }
+                .contentShape(.capsule)
         }
     }
 }

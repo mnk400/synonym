@@ -6,11 +6,13 @@ import SynonymKit
 struct ItemRow: View {
     @Binding var item: Batch.Item
     let phase: Batch.Phase
+    let busy: Bool   // being named right now
     let selected: Bool
     let putBack: () -> Void
     @State private var thumbnail: NSImage?
     @State private var hovering = false
     @Environment(\.displayScale) private var scale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 12) {
@@ -66,13 +68,20 @@ struct ItemRow: View {
 
     @ViewBuilder private var title: some View {
         switch item.status {
+        case .pending where busy && !reduceMotion:
+            placeholder   // pulses while the model looks at this one
+                .phaseAnimator([1, 0.35]) { $0.opacity($1) } animation: { _ in .easeInOut(duration: 0.9) }
         case .pending:
-            Text("A name on its way here").redacted(reason: .placeholder)
+            placeholder
         case .proposed(let target) where phase != .done:
             fileName(target)
         default:
             fileName(item.url)
         }
+    }
+
+    private var placeholder: some View {
+        Text("A name on its way here").redacted(reason: .placeholder)
     }
 
     private var subtitle: Text {
