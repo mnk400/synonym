@@ -11,10 +11,21 @@ public enum NamingError: LocalizedError {
 }
 
 extension Naming {
-    /// Whether this Mac's on-device model is on and can read images.
-    public static var onDeviceAvailable: Bool {
+    public enum Unavailable: Sendable {
+        case off         // Apple Intelligence is turned off
+        case preparing   // the model is still downloading or getting ready
+        case ineligible  // this Mac can't run it, or its model can't read images
+    }
+
+    /// Why this Mac's on-device model can't name images right now; nil when it can.
+    public static var onDeviceUnavailable: Unavailable? {
         let model = SystemLanguageModel.default
-        return model.isAvailable && model.capabilities.contains(.vision)
+        switch model.availability {
+        case .available: return model.capabilities.contains(.vision) ? nil : .ineligible
+        case .unavailable(.appleIntelligenceNotEnabled): return .off
+        case .unavailable(.modelNotReady): return .preparing
+        case .unavailable: return .ineligible
+        }
     }
 
     /// The on-device model captions the image; the rules do the rest. Named again, an image starts

@@ -19,6 +19,7 @@ struct SynonymApp: App {
 }
 
 /// Images handed over by Finder (Open With, drops on the Dock icon) until the window takes them.
+/// With the window closed, SwiftUI opens it again for them.
 @Observable final class Inbox {
     var urls: [URL] = []
 }
@@ -26,14 +27,6 @@ struct SynonymApp: App {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let inbox = Inbox()
     let history = History()
-
-    /// For trying the app without clicking: `SYNONYM_OPEN=<folder> Synonym.app/Contents/MacOS/Synonym`
-    /// opens the folder shortly after launch, the way a drop would.
-    func applicationDidFinishLaunching(_ notification: Notification) {
-        if let path = ProcessInfo.processInfo.environment["SYNONYM_OPEN"] {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { self.inbox.urls = [URL(fileURLWithPath: path)] }
-        }
-    }
 
     func application(_ application: NSApplication, open urls: [URL]) {
         inbox.urls += urls

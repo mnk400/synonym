@@ -8,6 +8,7 @@ struct ContentView: View {
     @State private var choosing = false
     @State private var dragging = false
     @State private var showingHistory = false
+    @State private var unavailable = Naming.onDeviceUnavailable
     @Environment(Inbox.self) private var inbox
     @Environment(History.self) private var history
 
@@ -19,7 +20,9 @@ struct ContentView: View {
                 }
                 .transition(.opacity)
             } else {
-                DropView(dragging: dragging) { choosing = true }
+                Group {
+                    if let unavailable { UnavailableView(reason: unavailable) } else { DropView(dragging: dragging) { choosing = true } }
+                }
                     .toolbar(removing: .title)
                     .toolbar {
                         ToolbarSpacer(.flexible)
@@ -46,6 +49,9 @@ struct ContentView: View {
             return true
         } isTargeted: { dragging = $0 }
         .pasteDestination(for: URL.self) { open($0) }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            unavailable = Naming.onDeviceUnavailable   // back from System Settings, maybe
+        }
         .onChange(of: inbox.urls, initial: true) {
             guard !inbox.urls.isEmpty else { return }
             open(inbox.urls)
@@ -77,6 +83,7 @@ struct ContentView: View {
 
     /// While a batch waits for review, new images join it; otherwise they start a new one.
     private func open(_ urls: [URL]) {
+        guard unavailable == nil else { return NSSound.beep() }
         if let batch, batch.takesImages {
             withAnimation(Self.motion) { batch.add(urls) }
             return
