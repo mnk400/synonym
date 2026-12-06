@@ -59,6 +59,7 @@ struct ContentView: View {
     static let motion = Animation.smooth(duration: 0.35)
 
     private func show(_ new: Batch?) {
+        if let batch { batch.undoManager?.removeAllActions(withTarget: batch) }   // its undo steps go with it
         withAnimation(Self.motion) { batch = new }
     }
 

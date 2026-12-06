@@ -14,6 +14,7 @@ public final class Batch {
         case unchanged       // the name it has is already right
         case skipped(String)
         case renamed
+        case undone(URL)     // renamed, then put back; where it had gone
         case failed(String)
     }
 
@@ -22,6 +23,7 @@ public final class Batch {
         public var url: URL  // where it is now
         public var status = Status.pending
         public var included = true
+        public var again = false   // renamed before, added back to be named again
 
         public var isProposed: Bool { if case .proposed = status { true } else { false } }
     }
@@ -44,7 +46,7 @@ public final class Batch {
     /// Puts images back to the names in their marks, after review like any batch.
     public init(restoring urls: [URL]) {
         kind = .restore
-        namer = { _ in throw CancellationError() }
+        namer = { _, _ in throw CancellationError() }
         for url in urls {
             let original = (Files.mark(of: url) ?? url.lastPathComponent) as NSString
             let status = Files.target(for: url, named: original.deletingPathExtension, avoiding: taken).map(Status.proposed) ?? .unchanged
@@ -63,7 +65,7 @@ public final class Batch {
             if !again && Files.mark(of: url) != nil {
                 previous.append(url)
             } else if !items.contains(where: { $0.id == url }) {
-                items.append(Item(id: url, url: url))
+                items.append(Item(id: url, url: url, again: again))
             }
         }
         phase = items.contains { $0.status == .pending } ? .naming : .ready
@@ -82,7 +84,7 @@ public final class Batch {
             let url = items[i].url
             let status: Status
             do {
-                let name = try await namer(url)
+                let name = try await namer(url, items[i].again)
                 status = Files.target(for: url, named: name, avoiding: taken).map(Status.proposed) ?? .unchanged
             } catch {
                 status = .skipped(error.localizedDescription)
@@ -94,21 +96,12 @@ public final class Batch {
     }
 
     /// Renames what's included, never overwriting. Images whose name was already right get the mark too.
+    /// One undo step: undoing it puts every name back and returns to review.
     public func rename() {
         for i in items.indices {
             switch items[i].status {
             case .proposed(let target) where items[i].included:
-                do {
-                    if kind == .restore {
-                        items[i].url = try Files.restore(items[i].url)
-                    } else {
-                        try Files.rename(items[i].url, to: target)
-                        items[i].url = target
-                    }
-                    items[i].status = .renamed
-                } catch {
-                    items[i].status = .failed(error.localizedDescription)
-                }
+                do { try apply(i, to: target) } catch { items[i].status = .failed(error.localizedDescription) }
             case .unchanged where kind == .restore:
                 Files.removeMark(items[i].url)   // already at its first name: it just counts as new again
             case .unchanged:
@@ -118,6 +111,78 @@ public final class Batch {
             }
         }
         phase = .done
+        register(kind == .restore ? "Restore" : "Rename", opposite: "Put Back Names") { $0.putBackAll() }
+    }
+
+    /// Puts back every name this batch changed and returns to review, with the same images checked.
+    public func putBackAll() {
+        for i in items.indices {
+            switch items[i].status {
+            case .renamed:
+                let target = items[i].url
+                if (try? revert(i)) != nil { items[i].status = .proposed(target) }
+            case .undone(let target):
+                items[i].status = .proposed(target)
+                items[i].included = false
+            case .unchanged where kind == .restore:
+                Files.mark(items[i].url, as: items[i].url.lastPathComponent)
+            case .unchanged:
+                _ = try? Files.undo(items[i].url, to: items[i].url.lastPathComponent)   // only takes the mark off
+            default:
+                break
+            }
+        }
+        phase = .ready
+        register("Put Back Names", opposite: kind == .restore ? "Restore" : "Rename") { $0.rename() }
+    }
+
+    /// Puts back one image's name, as its own undo step. False when the file can't be moved back.
+    @discardableResult
+    public func putBack(_ id: Item.ID) -> Bool {
+        guard let i = items.firstIndex(where: { $0.id == id }), items[i].status == .renamed else { return false }
+        let target = items[i].url
+        guard (try? revert(i)) != nil else { return false }
+        items[i].status = .undone(target)
+        register("Put Back Name", opposite: "Rename Image") { $0.redo(id) }
+        return true
+    }
+
+    private func redo(_ id: Item.ID) {
+        guard let i = items.firstIndex(where: { $0.id == id }), case .undone(let target) = items[i].status,
+              (try? apply(i, to: target)) != nil else { return }
+        register("Rename Image", opposite: "Put Back Name") { _ = $0.putBack(id) }
+    }
+
+    /// Renames (or restores) one image. The target is checked again: something may have taken it since.
+    private func apply(_ i: Int, to target: URL) throws {
+        if kind == .restore {
+            items[i].url = try Files.restore(items[i].url)
+        } else {
+            let free = Files.target(for: items[i].url, named: target.deletingPathExtension().lastPathComponent) ?? target
+            try Files.rename(items[i].url, to: free)
+            items[i].url = free
+        }
+        items[i].status = .renamed
+    }
+
+    /// Moves an image back to the name it had in this batch. Undoing a restore puts its mark back too.
+    private func revert(_ i: Int) throws {
+        let restored = items[i].url.lastPathComponent
+        items[i].url = try Files.undo(items[i].url, to: items[i].id.lastPathComponent)
+        if kind == .restore { Files.mark(items[i].url, as: restored) }
+    }
+
+    /// The window's undo manager, so ⌘Z and the Edit menu work.
+    public weak var undoManager: UndoManager?
+
+    /// Registers the way back from what just happened. `name` is what the Edit menu calls it; while
+    /// undoing, the step registered is the redo of the `opposite` action, so it takes that name.
+    private func register(_ name: String, opposite: String, _ back: @escaping @MainActor (Batch) -> Void) {
+        guard let undoManager else { return }
+        undoManager.beginUndoGrouping()
+        undoManager.registerUndo(withTarget: self) { batch in MainActor.assumeIsolated { back(batch) } }
+        undoManager.setActionName(undoManager.isUndoing ? opposite : name)
+        undoManager.endUndoGrouping()
     }
 
     // MARK: Counts and labels

@@ -6,7 +6,10 @@ import SynonymKit
 struct ItemRow: View {
     @Binding var item: Batch.Item
     let phase: Batch.Phase
+    let selected: Bool
+    let putBack: () -> Void
     @State private var thumbnail: NSImage?
+    @State private var hovering = false
     @Environment(\.displayScale) private var scale
 
     var body: some View {
@@ -30,8 +33,20 @@ struct ItemRow: View {
             .lineLimit(1)
             .truncationMode(.middle)
             .opacity(dimmed ? 0.5 : 1)
+            Spacer(minLength: 0)
+            if item.status == .renamed {
+                // Shows on hover, or when the row is selected for the keyboard.
+                Button("Put Back \(item.id.lastPathComponent)", systemImage: "arrow.uturn.backward", action: putBack)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("Put back \(item.id.lastPathComponent)")
+                    .opacity(hovering || selected ? 1 : 0)
+                    .animation(.easeOut(duration: 0.12), value: hovering)
+            }
         }
         .frame(height: 44)
+        .contentShape(.rect)
+        .onHover { hovering = $0 }
         .task(id: item.url) { thumbnail = await loadThumbnail() }
     }
 
@@ -67,6 +82,7 @@ struct ItemRow: View {
         case .unchanged: Text("Already well named")
         case .skipped(let reason): Text("Skipped · \(reason)")
         case .renamed: Text("was \(item.id.lastPathComponent)")
+        case .undone: Text("Name put back")
         case .failed(let reason): Text("Couldn't rename · \(reason)")
         }
     }
@@ -80,7 +96,7 @@ struct ItemRow: View {
 
     private var dimmed: Bool {
         switch item.status {
-        case .unchanged, .skipped: true
+        case .unchanged, .skipped, .undone: true
         case .proposed: !item.included || phase == .done
         default: false
         }

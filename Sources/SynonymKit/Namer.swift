@@ -1,9 +1,9 @@
 import Foundation
 import FoundationModels
 
-/// Suggests a new name for an image, without the extension.
-/// A plain function, so tests and previews can hand in a fake one.
-public typealias Namer = @Sendable (URL) async throws -> String
+/// Suggests a new name for an image, without the extension. `again`: the image was renamed
+/// before and is being named again. A plain function, so tests and previews can hand in a fake one.
+public typealias Namer = @Sendable (_ url: URL, _ again: Bool) async throws -> String
 
 public enum NamingError: LocalizedError {
     case declined
@@ -17,16 +17,18 @@ extension Naming {
         return model.isAvailable && model.capabilities.contains(.vision)
     }
 
-    /// The on-device model captions the image; the rules do the rest.
-    public static let onDevice: Namer = { url in
-        let kept = keep(url.deletingPathExtension().lastPathComponent)
+    /// The on-device model captions the image; the rules do the rest. Named again, an image starts
+    /// from its first original name (the current one is the model's own work) and always gets a new caption.
+    public static let onDevice: Namer = { url, again in
+        let old = again ? Files.mark(of: url).map { ($0 as NSString).deletingPathExtension } : nil
+        let kept = keep(old ?? url.deletingPathExtension().lastPathComponent)
         let session = LanguageModelSession(model: .default, instructions: "You help name image files so a person can find them later.")
         do {
             let answer = try await session.respond(generating: Answer.self) {
                 if !kept.words.isEmpty { "The file is currently named: \(kept.words)" }
                 Attachment(imageURL: url)
             }.content
-            return name(kept, caption: answer.caption, nameIsEnough: answer.nameIsEnough)
+            return name(kept, caption: answer.caption, nameIsEnough: !again && answer.nameIsEnough)
         } catch {
             if case .guardrailViolation = error as? LanguageModelError { throw NamingError.declined }
             throw error

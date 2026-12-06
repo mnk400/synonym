@@ -8,11 +8,14 @@ struct BatchView: View {
     let close: () -> Void
     @State private var selection: URL?
     @State private var preview: URL?
+    @Environment(\.undoManager) private var undoManager
 
     var body: some View {
         List(selection: $selection) {
             ForEach($batch.items) { $item in
-                ItemRow(item: $item, phase: batch.phase)
+                ItemRow(item: $item, phase: batch.phase, selected: selection == item.id) {
+                    if !batch.putBack(item.id) { NSSound.beep() }
+                }
             }
         }
         .onKeyPress(.space) {
@@ -25,6 +28,7 @@ struct BatchView: View {
         .navigationTitle(title)
         .navigationSubtitle(subtitle)
         .task(id: batch.round) { await batch.name() }
+        .onAppear { batch.undoManager = undoManager }
     }
 
     private var title: String {
@@ -64,6 +68,7 @@ private struct BatchBar: View {
                         .keyboardShortcut(.defaultAction)
                 }
             case .done:
+                Button("Undo All") { batch.putBackAll() }
                 Button("Done", action: close)
                     .buttonStyle(.glassProminent)
                     .keyboardShortcut(.defaultAction)
@@ -85,17 +90,17 @@ private struct BatchBar: View {
                     .frame(width: 120)
             }
         case .ready:
-            HStack(spacing: 4) {
+            HStack(spacing: 8) {
                 let notes = [
                     batch.unchanged > 0 ? String(localized: "\(batch.unchanged) already well named") : nil,
                     batch.skipped > 0 ? String(localized: "\(batch.skipped) skipped") : nil,
+                    batch.previous.isEmpty ? nil : String(localized: "\(batch.previous.count) previously renamed"),
                 ].compactMap(\.self)
-                if !notes.isEmpty {
-                    Text(notes.joined(separator: " · ") + (batch.previous.isEmpty ? "" : " ·"))
-                }
+                Text(notes.joined(separator: " · "))
                 if !batch.previous.isEmpty {
-                    Button("\(batch.previous.count) previously renamed") { batch.addPrevious() }
-                        .buttonStyle(.link)
+                    Button("Rename Again") { batch.addPrevious() }
+                        .controlSize(.small)
+                        .help("Name these \(plural(batch.previous.count, "image")) again and add them to the list")
                 }
             }
         case .done:
