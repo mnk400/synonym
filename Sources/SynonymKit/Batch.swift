@@ -3,6 +3,7 @@ import Observation
 
 /// One batch of images: named one at a time, reviewed, then renamed. The window shows one at a time.
 /// A restore batch is the same thing with each image's first original name as its proposal.
+/// A batch from history is rebuilt in the done phase, so it can be undone the same way.
 @MainActor @Observable
 public final class Batch {
     public enum Phase { case naming, ready, done }
@@ -24,28 +25,40 @@ public final class Batch {
         public var status = Status.pending
         public var included = true
         public var again = false   // renamed before, added back to be named again
+        var formerBatch: UUID?     // the batch it was in before this one renamed it, for undo
 
         public var isProposed: Bool { if case .proposed = status { true } else { false } }
     }
 
+    public let id: UUID
     public let kind: Kind
+    /// When it last renamed something.
+    public private(set) var date: Date?
+    /// Rebuilt from history.
+    public let reopened: Bool
     public var items: [Item] = []
     public private(set) var phase = Phase.naming
     /// Images handled before (they carry the mark), left out unless added back.
     public private(set) var previous: [URL] = []
     /// Goes up when images are added, so the view starts naming again.
     public private(set) var round = 0
+    /// Where the batch keeps what it renamed.
+    public var history: History?
     private let namer: Namer
 
     public init(_ urls: [URL], namer: @escaping Namer = Naming.onDevice) {
+        id = UUID()
         kind = .rename
+        reopened = false
         self.namer = namer
         add(urls)
     }
 
     /// Puts images back to the names in their marks, after review like any batch.
     public init(restoring urls: [URL]) {
+        id = UUID()
         kind = .restore
+        reopened = false
         namer = { _, _ in throw CancellationError() }
         for url in urls {
             let original = (Files.mark(of: url) ?? url.lastPathComponent) as NSString
@@ -54,6 +67,28 @@ public final class Batch {
         }
         phase = .ready
     }
+
+    /// A past batch: the images in its folders that still carry its id, whatever they're called now.
+    /// Putting one back takes it to its original name, the one in its mark.
+    public init(_ record: History.Record, history: History) {
+        id = record.id
+        kind = .rename
+        date = record.date
+        reopened = true
+        namer = { _, _ in throw CancellationError() }
+        self.history = history
+        var seen = Set<URL>()
+        items = Files.images(in: record.folders).compactMap { url in
+            guard Files.batch(of: url) == record.id else { return nil }
+            let original = url.deletingLastPathComponent().appendingPathComponent(Files.mark(of: url) ?? url.lastPathComponent)
+            guard seen.insert(original).inserted else { return nil }   // a Finder copy carries the same attributes
+            return Item(id: original, url: url, status: .renamed)
+        }
+        phase = .done
+    }
+
+    /// New images can join while it waits for review. A restore or a batch from history can't name any.
+    public var takesImages: Bool { kind == .rename && !reopened && phase != .done }
 
     /// The image being named right now: naming goes in order, one at a time.
     public var current: Item.ID? { phase == .naming ? items.first { $0.status == .pending }?.id : nil }
@@ -83,6 +118,7 @@ public final class Batch {
 
     /// Names every pending image, one at a time, in order. Stops when the task is cancelled.
     public func name() async {
+        guard phase == .naming else { return }   // a restore or a batch from history has nothing to name
         while let i = items.firstIndex(where: { $0.status == .pending }) {
             let url = items[i].url
             let status: Status
@@ -106,6 +142,7 @@ public final class Batch {
             case .proposed(let target) where items[i].included:
                 do { try apply(i, to: target) } catch { items[i].status = .failed(error.localizedDescription) }
             case .unchanged where kind == .restore:
+                items[i].formerBatch = Files.batch(of: items[i].url)
                 Files.removeMark(items[i].url)   // already at its first name: it just counts as new again
             case .unchanged:
                 Files.mark(items[i].url, as: items[i].url.lastPathComponent)
@@ -114,6 +151,8 @@ public final class Batch {
             }
         }
         phase = .done
+        if date == nil { date = .now }   // redo keeps an entry where it was in history
+        history?.record(self)
         register(kind == .restore ? "Restore" : "Rename", opposite: "Put Back Names") { $0.putBackAll() }
     }
 
@@ -129,6 +168,7 @@ public final class Batch {
                 items[i].included = false
             case .unchanged where kind == .restore:
                 Files.mark(items[i].url, as: items[i].url.lastPathComponent)
+                if let former = items[i].formerBatch { Files.setBatch(items[i].url, former) }
             case .unchanged:
                 _ = try? Files.undo(items[i].url, to: items[i].url.lastPathComponent)   // only takes the mark off
             default:
@@ -136,6 +176,7 @@ public final class Batch {
             }
         }
         phase = .ready
+        history?.record(self)
         register("Put Back Names", opposite: kind == .restore ? "Restore" : "Rename") { $0.rename() }
     }
 
@@ -146,6 +187,7 @@ public final class Batch {
         let target = items[i].url
         guard (try? revert(i)) != nil else { return false }
         items[i].status = .undone(target)
+        history?.record(self)
         register("Put Back Name", opposite: "Rename Image") { $0.redo(id) }
         return true
     }
@@ -153,26 +195,36 @@ public final class Batch {
     private func redo(_ id: Item.ID) {
         guard let i = items.firstIndex(where: { $0.id == id }), case .undone(let target) = items[i].status,
               (try? apply(i, to: target)) != nil else { return }
+        history?.record(self)
         register("Rename Image", opposite: "Put Back Name") { _ = $0.putBack(id) }
     }
 
-    /// Renames (or restores) one image. The target is checked again: something may have taken it since.
+    /// Renames (or restores) one image; a renamed one now belongs to this batch. The target is checked
+    /// again: something may have taken it since.
     private func apply(_ i: Int, to target: URL) throws {
+        items[i].formerBatch = Files.batch(of: items[i].url)
         if kind == .restore {
-            items[i].url = try Files.restore(items[i].url)
+            items[i].url = try Files.restore(items[i].url)   // the mark goes, and the batch with it
         } else {
             let free = Files.target(for: items[i].url, named: target.deletingPathExtension().lastPathComponent) ?? target
             try Files.rename(items[i].url, to: free)
             items[i].url = free
+            Files.setBatch(free, id)
         }
         items[i].status = .renamed
     }
 
-    /// Moves an image back to the name it had in this batch. Undoing a restore puts its mark back too.
+    /// Moves an image back to the name it had in this batch, and into the batch it was in before.
+    /// Undoing a restore puts its mark back too.
     private func revert(_ i: Int) throws {
         let restored = items[i].url.lastPathComponent
         items[i].url = try Files.undo(items[i].url, to: items[i].id.lastPathComponent)
         if kind == .restore { Files.mark(items[i].url, as: restored) }
+        if let former = items[i].formerBatch, Files.mark(of: items[i].url) != nil {
+            Files.setBatch(items[i].url, former)
+        } else {
+            Files.removeBatch(items[i].url)
+        }
     }
 
     /// The window's undo manager, so ⌘Z and the Edit menu work.

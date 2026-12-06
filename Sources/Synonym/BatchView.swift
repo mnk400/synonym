@@ -33,12 +33,13 @@ struct BatchView: View {
         .onAppear { batch.undoManager = undoManager }
     }
 
-    private var title: String {
-        batch.folders.count == 1 ? FileManager.default.displayName(atPath: batch.folders[0].path) : plural(batch.total, "image")
-    }
+    private var title: String { folderTitle(batch.folders, images: batch.total) }
 
     private var subtitle: String {
-        batch.folders.count == 1 ? plural(batch.total, "image") : plural(batch.folders.count, "folder")
+        if batch.reopened, batch.phase == .done, let date = batch.date {
+            return "Renamed \(when(date, midSentence: true))"
+        }
+        return batch.folders.count == 1 ? plural(batch.total, "image") : plural(batch.folders.count, "folder")
     }
 }
 
@@ -50,6 +51,7 @@ private struct BatchBar: View {
     var body: some View {
         HStack(spacing: 8) {
             status
+                .lineLimit(1)
                 .font(.callout)
                 .foregroundStyle(.secondary)
             Spacer()
@@ -70,7 +72,9 @@ private struct BatchBar: View {
                         .keyboardShortcut(.defaultAction)
                 }
             case .done:
-                Button("Undo All") { batch.putBackAll() }
+                if batch.renamed + batch.unchanged > 0 {   // unchanged ones were marked; Undo All takes that off too
+                    Button("Undo All") { batch.putBackAll() }
+                }
                 Button("Done", action: close)
                     .buttonStyle(.glassProminent)
                     .keyboardShortcut(.defaultAction)
@@ -105,6 +109,8 @@ private struct BatchBar: View {
                         .padding(.leading, notes.isEmpty ? -6 : 0)   // the text lines up; only the highlight sticks out
                 }
             }
+        case .done where batch.reopened:
+            Text("\(batch.renamed) renamed")   // a count, not an outcome: nothing just happened
         case .done:
             Label {
                 if batch.failed == 0 {
@@ -157,9 +163,4 @@ private struct RenameAgain: View {
                 .contentShape(.capsule)
         }
     }
-}
-
-/// "1 image", "7 images".
-func plural(_ count: Int, _ word: String) -> String {
-    "\(count) \(word)\(count == 1 ? "" : "s")"
 }

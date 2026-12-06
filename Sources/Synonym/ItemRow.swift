@@ -1,4 +1,3 @@
-import QuickLookThumbnailing
 import SwiftUI
 import SynonymKit
 
@@ -9,21 +8,14 @@ struct ItemRow: View {
     let busy: Bool   // being named right now
     let selected: Bool
     let putBack: () -> Void
-    @State private var thumbnail: NSImage?
     @State private var hovering = false
-    @Environment(\.displayScale) private var scale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 12) {
             leading
                 .frame(width: 16)
-            Image(nsImage: thumbnail ?? NSImage())
-                .resizable()
-                .scaledToFill()
-                .frame(width: 40, height: 40)
-                .background(.fill.tertiary)
-                .clipShape(.rect(cornerRadius: 7))
+            Thumbnail(url: item.url, size: 40)
                 .opacity(dimmed ? 0.5 : 1)
             VStack(alignment: .leading, spacing: 3) {
                 title
@@ -49,7 +41,6 @@ struct ItemRow: View {
         .frame(height: 44)
         .contentShape(.rect)
         .onHover { hovering = $0 }
-        .task(id: item.url) { thumbnail = await loadThumbnail() }
     }
 
     @ViewBuilder private var leading: some View {
@@ -116,10 +107,5 @@ struct ItemRow: View {
         case .skipped, .failed: true
         default: false
         }
-    }
-
-    private func loadThumbnail() async -> NSImage? {
-        let request = QLThumbnailGenerator.Request(fileAt: item.url, size: CGSize(width: 40, height: 40), scale: scale, representationTypes: .thumbnail)
-        return try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: request).nsImage
     }
 }

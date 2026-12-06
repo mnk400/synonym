@@ -7,7 +7,9 @@ struct ContentView: View {
     @State private var batch: Batch?
     @State private var choosing = false
     @State private var dragging = false
+    @State private var showingHistory = false
     @Environment(Inbox.self) private var inbox
+    @Environment(History.self) private var history
 
     var body: some View {
         Group {
@@ -25,7 +27,15 @@ struct ContentView: View {
                     .toolbar {
                         ToolbarSpacer(.flexible)
                         ToolbarItem {
-                            Button("History", systemImage: "clock.arrow.circlepath") {}
+                            Button("History", systemImage: "clock.arrow.circlepath") { showingHistory.toggle() }
+                                .keyboardShortcut("y")
+                                .popover(isPresented: $showingHistory, arrowEdge: .bottom) {
+                                    HistoryPopover(history: history) { record in
+                                        let batch = Batch(record, history: history)
+                                        guard !batch.items.isEmpty else { return NSSound.beep() }   // its folder is out of reach
+                                        show(batch)
+                                    }
+                                }
                         }
                     }
                     .transition(.opacity)
@@ -60,12 +70,14 @@ struct ContentView: View {
 
     private func show(_ new: Batch?) {
         if let batch { batch.undoManager?.removeAllActions(withTarget: batch) }   // its undo steps go with it
+        new?.history = history
+        showingHistory = false
         withAnimation(Self.motion) { batch = new }
     }
 
     /// While a batch waits for review, new images join it; otherwise they start a new one.
     private func open(_ urls: [URL]) {
-        if let batch, batch.phase != .done {
+        if let batch, batch.takesImages {
             withAnimation(Self.motion) { batch.add(urls) }
             return
         }

@@ -122,4 +122,184 @@ struct BatchTests {
         #expect(Files.mark(of: folder.appendingPathComponent("Fog.jpg")) == "IMG_1.jpg")
         #expect(Files.mark(of: folder.appendingPathComponent("Cat.jpg")) == "Cat.jpg")
     }
+
+    // MARK: History
+
+    /// A batch from history, as the popover opens it.
+    func reopen(_ history: History, _ n: Int = 0) throws -> Batch {
+        history.refresh()
+        return Batch(try #require(history.records.dropFirst(n).first), history: history)
+    }
+
+    func originals() -> [String?] { (try? names())?.map { Files.mark(of: folder.appendingPathComponent($0)) } ?? [] }
+
+    @Test func historyKeepsWhatWasRenamedAcrossLaunches() async throws {
+        let file = folder.appendingPathComponent(".history.json")
+        let history = History(file: file)
+        let batch = Batch([folder], namer: namer)
+        batch.history = history
+        await batch.name()
+        #expect(history.records.isEmpty)   // nothing until something is renamed
+        batch.rename()
+
+        let record = try #require(History(file: file).records.first)   // read back from disk
+        #expect(record.id == batch.id && record.count == 2)
+        #expect(record.folders.map(\.lastPathComponent) == [folder.lastPathComponent])
+        #expect(Files.batch(of: folder.appendingPathComponent("Fog 2.jpg")) == batch.id)
+        #expect(Files.batch(of: folder.appendingPathComponent("Cat.jpg")) == nil)   // already right: marked, but not renamed
+
+        batch.putBack(batch.items[1].id)
+        #expect(history.records.first?.count == 1)
+        #expect(Files.batch(of: folder.appendingPathComponent("IMG_1.jpg")) == nil)
+        batch.putBackAll()
+        #expect(history.records.isEmpty && History(file: file).records.isEmpty)
+    }
+
+    @Test func aBatchFromHistoryFindsItsImagesWhateverTheyreCalled() async throws {
+        let history = History(file: nil)
+        let batch = Batch([folder], namer: namer)
+        batch.history = history
+        await batch.name()
+        batch.rename()   // IMG_1 → Fog, IMG_2 → Fog 2
+        try FileManager.default.moveItem(at: folder.appendingPathComponent("Fog 2.jpg"), to: folder.appendingPathComponent("Sea.jpg"))   // as Finder would
+
+        let reopened = try reopen(history)
+        #expect(reopened.reopened && reopened.phase == .done && reopened.id == batch.id)
+        #expect(reopened.items.map { "\($0.id.lastPathComponent) → \($0.url.lastPathComponent)" } == ["IMG_1.jpg → Fog.jpg", "IMG_2.jpg → Sea.jpg"])
+        await reopened.name()   // the view starts naming whatever it shows
+        #expect(reopened.phase == .done)
+
+        try FileManager.default.removeItem(at: folder.appendingPathComponent("Fog.jpg"))
+        #expect(try reopen(history).items.count == 1 && history.records.first?.count == 1)
+
+        try reopen(history).putBackAll()
+        #expect(try names() == ["Cat.jpg", "IMG_2.jpg", "IMG_3.jpg", "IMG_4.jpg"])
+        #expect(history.records.isEmpty)
+    }
+
+    /// Renamed, then renamed again: the images move to the newer batch, and putting that one back
+    /// from history takes them all the way to their original names.
+    @Test func renamingAgainMovesImagesToTheNewerBatch() async throws {
+        let history = History(file: nil)
+        let first = Batch([folder], namer: namer)
+        first.history = history
+        await first.name()
+        first.rename()   // IMG_1 → Fog, IMG_2 → Fog 2
+        let untouched = ["Cat.jpg", "IMG_1.jpg", "IMG_2.jpg", "IMG_3.jpg", "IMG_4.jpg"]
+
+        let again = Batch([folder], namer: namer)
+        again.history = history
+        again.addPrevious()
+        await again.name()
+        again.rename()   // Cat, Fog 2, Fog, IMG_4 → Mist…; IMG_3 is declined again
+        history.refresh()
+        #expect(history.records.map(\.id) == [again.id] && history.records[0].count == 4)   // the first has none left
+
+        try reopen(history).putBackAll()
+        #expect(try names() == untouched && originals().allSatisfy { $0 == nil })
+        #expect(history.records.isEmpty)
+    }
+
+    @Test func undoingARenameAgainGivesTheImagesBack() async throws {
+        let history = History(file: nil)
+        let first = Batch([folder], namer: namer)
+        first.history = history
+        await first.name()
+        first.rename()
+        let again = Batch([folder], namer: namer)
+        again.history = history
+        again.addPrevious()
+        await again.name()
+        again.rename()
+        again.putBackAll()   // ⌘Z right away: one step back, to Fog and Fog 2
+
+        #expect(try names() == ["Cat.jpg", "Fog 2.jpg", "Fog.jpg", "IMG_3.jpg", "IMG_4.jpg"])
+        history.refresh()
+        #expect(history.records.map(\.id) == [first.id] && history.records[0].count == 2)
+    }
+
+    @Test func restoringTakesImagesOutOfHistory() async throws {
+        let history = History(file: nil)
+        let batch = Batch([folder], namer: namer)
+        batch.history = history
+        await batch.name()
+        batch.rename()
+        let restore = Batch(restoring: Batch([folder], namer: namer).previous)
+        restore.history = history
+        restore.rename()
+        #expect(history.records.count == 1)   // restores aren't kept
+
+        // ⌘Z while the restore is on screen (history only refreshes once it's gone): names, marks and batch come back.
+        restore.putBackAll()
+        history.refresh()
+        #expect(history.records.map(\.id) == [batch.id] && history.records[0].count == 2)
+
+        restore.rename()
+        history.refresh()
+        #expect(history.records.isEmpty)   // restored images are in no batch
+    }
+
+    @Test func historyLeavesAFolderOutOfReachAlone() async throws {
+        let history = History(file: nil)
+        let batch = Batch([folder], namer: namer)
+        batch.history = history
+        await batch.name()
+        batch.rename()
+
+        chmod(folder.path, 0)   // like an unmounted drive or no access
+        history.refresh()
+        chmod(folder.path, 0o755)
+        #expect(history.records.first?.count == 2)
+
+        try FileManager.default.removeItem(at: folder)   // gone for good
+        history.refresh()
+        #expect(history.records.isEmpty)
+    }
+
+    @Test func aFinderCopyIsNotASecondImage() async throws {
+        let history = History(file: nil)
+        let batch = Batch([folder], namer: namer)
+        batch.history = history
+        await batch.name()
+        batch.rename()
+        try FileManager.default.copyItem(at: folder.appendingPathComponent("Fog.jpg"), to: folder.appendingPathComponent("Fog copy.jpg"))   // keeps the attributes
+
+        #expect(try reopen(history).items.count == 2 && history.records.first?.count == 2)
+    }
+
+    @Test func undoingARestoreOfAnImageAtItsFirstNameKeepsItsBatch() async throws {
+        let history = History(file: nil)
+        let batch = Batch([folder], namer: namer)
+        batch.history = history
+        await batch.name()
+        batch.rename()
+        try FileManager.default.moveItem(at: folder.appendingPathComponent("Fog.jpg"), to: folder.appendingPathComponent("IMG_1.jpg"))   // named back by hand
+
+        let restore = Batch(restoring: Batch([folder], namer: namer).previous)
+        restore.rename()
+        restore.putBackAll()
+        history.refresh()
+        #expect(history.records.first?.count == 2)
+    }
+
+    @Test func redoKeepsTheEntrysDate() async throws {
+        let history = History(file: nil)
+        let batch = Batch([folder], namer: namer)
+        batch.history = history
+        await batch.name()
+        batch.rename()
+        let date = try #require(history.records.first?.date)
+        batch.putBackAll()
+        batch.rename()
+        #expect(history.records.first?.date == date)
+    }
+
+    @Test func anUnreadableHistoryFileIsKeptAside() throws {
+        let file = folder.appendingPathComponent("History.json")
+        try Data("not json".utf8).write(to: file)
+        #expect(History(file: file).records.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("History-unreadable.json").path))
+        #expect(!FileManager.default.fileExists(atPath: file.path))
+    }
 }
+

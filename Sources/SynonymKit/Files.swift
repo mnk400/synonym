@@ -5,6 +5,9 @@ public enum Files {
     /// Holds an image's first original name. `#S`: iCloud Drive syncs it along with the file.
     /// The same key as `mac-rename-images.sh`, so the script and the app see each other's work.
     public static let markKey = "com.manik.renamed-from#S"
+    /// The id of the batch that last renamed an image. History finds a batch's images by it, whatever
+    /// they've been renamed to since. It goes with the mark: an image without a mark is in no batch.
+    public static let batchKey = "com.manik.synonym-batch#S"
     static let imageExtensions: Set = ["png", "jpg", "jpeg", "heic", "webp", "gif", "tif", "tiff"]
 
     /// The images among `urls`. A folder gives the images directly inside it, in Finder's order.
@@ -60,26 +63,49 @@ public enum Files {
 
     // MARK: The mark
 
-    public static func mark(of url: URL) -> String? {
+    public static func mark(of url: URL) -> String? { read(markKey, of: url) }
+
+    /// Marks an image as handled. An existing mark stays: it holds the first original name.
+    public static func mark(_ url: URL, as name: String) {
+        if mark(of: url) == nil { write(markKey, name, to: url) }
+    }
+
+    /// The image counts as new again, so it's in no batch either.
+    static func removeMark(_ url: URL) {
+        remove(markKey, from: url)
+        remove(batchKey, from: url)
+    }
+
+    // MARK: The batch
+
+    /// Nil without a mark too, in case something else (like the script) took the mark off.
+    public static func batch(of url: URL) -> UUID? {
+        mark(of: url) == nil ? nil : read(batchKey, of: url).flatMap(UUID.init(uuidString:))
+    }
+
+    static func setBatch(_ url: URL, _ id: UUID) { write(batchKey, id.uuidString, to: url) }
+    static func removeBatch(_ url: URL) { remove(batchKey, from: url) }
+
+    // MARK: Extended attributes
+
+    private static func read(_ key: String, of url: URL) -> String? {
         url.withUnsafeFileSystemRepresentation { path -> String? in
             guard let path else { return nil }
-            let size = getxattr(path, markKey, nil, 0, 0, 0)
+            let size = getxattr(path, key, nil, 0, 0, 0)
             guard size >= 0 else { return nil }
             var bytes = [UInt8](repeating: 0, count: size)
-            guard getxattr(path, markKey, &bytes, size, 0, 0) == size else { return nil }
+            guard getxattr(path, key, &bytes, size, 0, 0) == size else { return nil }
             return String(decoding: bytes, as: UTF8.self)
         }
     }
 
-    /// Marks an image as handled. An existing mark stays: it holds the first original name.
-    public static func mark(_ url: URL, as name: String) {
-        guard mark(of: url) == nil else { return }
-        let bytes = Array(name.utf8)
-        _ = url.withUnsafeFileSystemRepresentation { setxattr($0!, markKey, bytes, bytes.count, 0, 0) }
+    private static func write(_ key: String, _ value: String, to url: URL) {
+        let bytes = Array(value.utf8)
+        _ = url.withUnsafeFileSystemRepresentation { setxattr($0!, key, bytes, bytes.count, 0, 0) }
     }
 
-    static func removeMark(_ url: URL) {
-        _ = url.withUnsafeFileSystemRepresentation { removexattr($0!, markKey, 0) }
+    private static func remove(_ key: String, from url: URL) {
+        _ = url.withUnsafeFileSystemRepresentation { removexattr($0!, key, 0) }
     }
 
     // MARK: Helpers

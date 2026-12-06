@@ -1,4 +1,5 @@
 import SwiftUI
+import SynonymKit
 
 @main
 struct SynonymApp: App {
@@ -8,6 +9,7 @@ struct SynonymApp: App {
         Window("Synonym", id: "main") {
             ContentView()
                 .environment(appDelegate.inbox)
+                .environment(appDelegate.history)
         }
         .windowResizability(.contentMinSize)
         .defaultSize(width: 560, height: 352)
@@ -23,6 +25,7 @@ struct SynonymApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let inbox = Inbox()
+    let history = History()
 
     /// For trying the app without clicking: `SYNONYM_OPEN=<folder> Synonym.app/Contents/MacOS/Synonym`
     /// opens the folder shortly after launch, the way a drop would.
