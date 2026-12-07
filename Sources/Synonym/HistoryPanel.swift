@@ -1,20 +1,17 @@
 import SwiftUI
 import SynonymKit
 
-/// Past batches, newest first. Picking one opens it as it was left.
-struct HistoryPopover: View {
+/// Past batches, newest first, in the History tray. Picking one opens it as it was left.
+/// The tray sets the width and stops the list at the window's bottom edge.
+struct HistoryPanel: View {
     let history: History
     let open: (History.Record) -> Void
 
     var body: some View {
-        list.onAppear { history.refresh() }   // images may have left their batches since
-    }
-
-    @ViewBuilder private var list: some View {
         if history.records.isEmpty {
             ContentUnavailableView("No History Yet", systemImage: "clock",
                                    description: Text("Images you rename show up here, so you can put their original names back later."))
-                .frame(width: 300, height: 200)
+                .frame(height: 200)
         } else {
             ScrollView {
                 LazyVStack(spacing: 2) {
@@ -24,9 +21,6 @@ struct HistoryPopover: View {
                 }
                 .padding(6)
             }
-            .frame(width: 320)
-            .frame(maxHeight: 400)
-            .fixedSize(horizontal: false, vertical: true)
         }
     }
 

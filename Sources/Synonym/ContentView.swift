@@ -8,7 +8,7 @@ struct ContentView: View {
     @State private var batch: Batch?
     @State private var choosing = false
     @State private var dragging = false
-    @State private var showingHistory = false
+    @State private var trays = Trays()
     @State private var behind: Batch?   // the review a restore was opened from: Back returns to it
     @State private var unavailable = Naming.onDeviceUnavailable
     @State private var notice: String?
@@ -28,18 +28,11 @@ struct ContentView: View {
                 Group {
                     if let unavailable { UnavailableView(reason: unavailable) } else { DropView(dragging: dragging, notice: notice) { choosing = true } }
                 }
-                .toolbar(removing: .title)
-                .toolbar {
-                    ToolbarSpacer(.flexible)
-                    ToolbarItem {
-                        Button("History", systemImage: "clock.arrow.circlepath") { showingHistory.toggle() }   // ⌘Y is in the File menu
-                            .popover(isPresented: $showingHistory, arrowEdge: .bottom) {
-                                HistoryPopover(history: history) { record in
-                                    let batch = Batch(record, history: history)
-                                    guard !batch.items.isEmpty else { return NSSound.beep() }   // its folder is out of reach
-                                    show(batch)
-                                }
-                            }
+                .trays(trays, willOpen: { _ in history.refresh() }) { _ in   // History, ⌘Y in the File menu; images may have left their batches since
+                    HistoryPanel(history: history) { record in
+                        let batch = Batch(record, history: history)
+                        guard !batch.items.isEmpty else { return NSSound.beep() }   // its folder is out of reach
+                        show(batch)
                     }
                 }
                 .transition(.opacity)
@@ -68,10 +61,10 @@ struct ContentView: View {
         }
         .fileDialogMessage("Choose images, or folders of images, to name.")
         .focusedSceneValue(\.choose, unavailable == nil && batch?.takesImages != false ? MenuAction(name: "Open", window: id) {   // only where images can join
-            showingHistory = false
+            trays.close()
             choosing = true
         } : nil)
-        .focusedSceneValue(\.showHistory, batch == nil && !choosing ? MenuAction(name: "History", window: id) { showingHistory.toggle() } : nil)   // not over the file sheet
+        .focusedSceneValue(\.showHistory, batch == nil && !choosing ? MenuAction(name: "History", window: id) { trays.toggle(.history) } : nil)   // not over the file sheet
         .task(id: notice) {   // a note, not a state: it goes after a while
             guard notice != nil, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
             notice = nil
@@ -99,7 +92,7 @@ struct ContentView: View {
             old.undoManager?.removeAllActions(withTarget: old)
         }
         new?.history = history
-        showingHistory = false
+        trays.close()
         notice = nil
         behind = review
         withAnimation(Self.motion) { batch = new }
