@@ -27,19 +27,28 @@ private struct MenuCommands: Commands {
 
     var body: some Commands {
         CommandGroup(replacing: .newItem) {
-            Button("Open…") { choose?() }
+            Button("Open…") { choose?.perform() }
                 .keyboardShortcut("o")
                 .disabled(choose == nil)
-            Button("History") { showHistory?() }
+            Button("History") { showHistory?.perform() }
                 .keyboardShortcut("y")
                 .disabled(showHistory == nil)
         }
     }
 }
 
+/// A menu command a window can run right now. Equal by name and window: a closure can't be compared,
+/// and the menu would otherwise refresh on every update of the window.
+struct MenuAction: Equatable {
+    let name: String
+    let window: UUID
+    let perform: () -> Void
+    static func == (a: Self, b: Self) -> Bool { a.name == b.name && a.window == b.window }
+}
+
 extension FocusedValues {
-    @Entry var choose: (() -> Void)?
-    @Entry var showHistory: (() -> Void)?
+    @Entry var choose: MenuAction?
+    @Entry var showHistory: MenuAction?
 }
 
 /// Images handed over by Finder (Open With, drops on the Dock icon) until the window takes them.

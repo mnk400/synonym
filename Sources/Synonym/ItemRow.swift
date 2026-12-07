@@ -103,19 +103,18 @@ struct ItemRow: View {
         case .proposed where phase == .done: Text(kind == .restore ? "Not restored" : "Not renamed")
         case .proposed(let target) where kind == .restore && originalTaken(target):
             Text("\(item.id.lastPathComponent) · \(item.original ?? "") is taken")
+        case .proposed: Text(item.id.lastPathComponent)
         case .unchanged: Text(kind == .restore ? "Has its original name" : "Already well named")
         case .skipped(let reason): Text("Skipped · \(reason)")
         case .renamed: Text("was \(item.id.lastPathComponent)")
         case .undone: Text("Name put back")
-        case .proposed: Text(item.id.lastPathComponent)
         case .failed(let reason): Text(kind == .restore ? "Couldn’t restore · \(reason)" : "Couldn’t rename · \(reason)")
         }
     }
 
     /// The name the row shows, uncut.
     private var fullName: String {
-        if case .proposed(let target) = item.status, phase != .done { return target.lastPathComponent }
-        return item.url.lastPathComponent
+        (phase != .done ? item.target : nil)?.lastPathComponent ?? item.url.lastPathComponent
     }
 
     /// Restoring, another file has the original name, so this one gets " 2".

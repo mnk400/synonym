@@ -50,7 +50,7 @@ extension Naming {
         do {
             // Greedy the first time: the same image gets the same answer, so a review doesn't change on a second look.
             // Named again, it varies: the same answer back would be no use.
-            let answer = try await session.respond(generating: Answer.self, options: again ? GenerationOptions() : GenerationOptions(sampling: .greedy)) {
+            let answer = try await session.respond(generating: Answer.self, options: again ? GenerationOptions() : GenerationOptions(samplingMode: .greedy)) {
                 if !kept.words.isEmpty { "The file is currently named: \(kept.words)" }
                 Attachment(imageURL: url)
             }.content

@@ -29,7 +29,9 @@ public final class Batch {
         public var original: String?   // restoring: the first name, from its mark; undo puts it back
         var wanted: String?   // the name it was given, before " 2" and the like
 
-        public var isProposed: Bool { if case .proposed = status { true } else { false } }
+        /// Where it would go, while it's proposed.
+        public var target: URL? { if case .proposed(let target) = status { target } else { nil } }
+        public var isProposed: Bool { target != nil }
     }
 
     public let id: UUID
@@ -174,8 +176,8 @@ public final class Batch {
     /// One undo step: undoing it puts every name back and returns to review.
     public func rename() {
         let moving = items.indices.filter { items[$0].included && items[$0].isProposed }
-        inTurn(moving, wanting: { if case .proposed(let target) = self.items[$0].status { target } else { self.items[$0].url } }) { i in
-            guard case .proposed(let target) = items[i].status else { return }
+        inTurn(moving, wanting: { self.items[$0].target ?? self.items[$0].url }) { i in
+            guard let target = items[i].target else { return }
             do { try apply(i, to: target) } catch { items[i].status = .failed(error.localizedDescription) }
         }
         for i in items.indices {
@@ -300,6 +302,6 @@ public final class Batch {
 
     /// Paths already promised to an image in this batch.
     private var taken: Set<String> {
-        Set(items.compactMap { if case .proposed(let target) = $0.status { target.path.lowercased() } else { nil } })
+        Set(items.compactMap { $0.target?.path.lowercased() })
     }
 }

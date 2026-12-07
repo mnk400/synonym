@@ -38,12 +38,12 @@ struct BatchView: View {
         }
         .quickLookPreview($preview, in: batch.items.map(\.url))
         .safeAreaBar(edge: .bottom) {
-            if !batch.items.isEmpty {
+            if !batch.items.isEmpty {   // with only previously renamed images, there's nothing to do here
                 BatchBar(batch: batch, close: close) {
                     cascading = true
                     withAnimation(ContentView.motion) { batch.rename() }
                 }
-            }   // only previously renamed: nothing to do here
+            }
         }
         .toolbar {
             ToolbarItem(placement: .navigation) { BackButton(action: close) }
@@ -123,6 +123,19 @@ private struct BatchBar: View {
     private var toApply: Int { batch.toRename + (batch.kind == .restore ? batch.unchanged : 0) }
     private var applied: Int { batch.renamed + (batch.kind == .restore ? batch.unchanged : 0) }
 
+    /// What review leaves alone: "2 already well named · 1 skipped".
+    private var notes: String {
+        var notes: [String] = []
+        switch (batch.kind, batch.unchanged) {
+        case (_, 0): break
+        case (.restore, 1): notes.append(String(localized: "1 has its original name"))
+        case (.restore, let n): notes.append(String(localized: "\(n) have their original names"))
+        case (.rename, let n): notes.append(String(localized: "\(n) already well named"))
+        }
+        if batch.skipped > 0 { notes.append(String(localized: "\(batch.skipped) skipped")) }
+        return notes.joined(separator: " · ")
+    }
+
     @ViewBuilder private var status: some View {
         switch batch.phase {
         case .naming:
@@ -132,12 +145,7 @@ private struct BatchBar: View {
                     .frame(width: 120)
             }
         case .ready:
-            Text([
-                batch.unchanged == 0 ? nil
-                    : batch.kind == .restore ? (batch.unchanged == 1 ? "1 has its original name" : String(localized: "\(batch.unchanged) have their original names"))
-                    : String(localized: "\(batch.unchanged) already well named"),
-                batch.skipped > 0 ? String(localized: "\(batch.skipped) skipped") : nil,
-            ].compactMap(\.self).joined(separator: " · "))
+            Text(notes)
         case .done where batch.reopened:
             Text("\(batch.renamed) renamed")   // a count, not an outcome: nothing just happened
         case .done:

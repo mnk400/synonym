@@ -12,6 +12,7 @@ struct ContentView: View {
     @State private var behind: Batch?   // the review a restore was opened from: Back returns to it
     @State private var unavailable = Naming.onDeviceUnavailable
     @State private var notice: String?
+    @State private var id = UUID()   // this window, for its menu actions
     @Environment(Inbox.self) private var inbox
     @Environment(History.self) private var history
 
@@ -27,21 +28,21 @@ struct ContentView: View {
                 Group {
                     if let unavailable { UnavailableView(reason: unavailable) } else { DropView(dragging: dragging, notice: notice) { choosing = true } }
                 }
-                    .toolbar(removing: .title)
-                    .toolbar {
-                        ToolbarSpacer(.flexible)
-                        ToolbarItem {
-                            Button("History", systemImage: "clock.arrow.circlepath") { showingHistory.toggle() }   // ⌘Y is in the File menu
-                                .popover(isPresented: $showingHistory, arrowEdge: .bottom) {
-                                    HistoryPopover(history: history) { record in
-                                        let batch = Batch(record, history: history)
-                                        guard !batch.items.isEmpty else { return NSSound.beep() }   // its folder is out of reach
-                                        show(batch)
-                                    }
+                .toolbar(removing: .title)
+                .toolbar {
+                    ToolbarSpacer(.flexible)
+                    ToolbarItem {
+                        Button("History", systemImage: "clock.arrow.circlepath") { showingHistory.toggle() }   // ⌘Y is in the File menu
+                            .popover(isPresented: $showingHistory, arrowEdge: .bottom) {
+                                HistoryPopover(history: history) { record in
+                                    let batch = Batch(record, history: history)
+                                    guard !batch.items.isEmpty else { return NSSound.beep() }   // its folder is out of reach
+                                    show(batch)
                                 }
-                        }
+                            }
                     }
-                    .transition(.opacity)
+                }
+                .transition(.opacity)
             }
         }
         .frame(minWidth: 560, maxWidth: .infinity, minHeight: fit.height, maxHeight: .infinity)
@@ -66,11 +67,11 @@ struct ContentView: View {
             if case .success(let urls) = result { open(urls) }
         }
         .fileDialogMessage("Choose images, or folders of images, to name.")
-        .focusedSceneValue(\.choose, unavailable == nil && batch?.takesImages != false ? {   // only where images can join
+        .focusedSceneValue(\.choose, unavailable == nil && batch?.takesImages != false ? MenuAction(name: "Open", window: id) {   // only where images can join
             showingHistory = false
             choosing = true
         } : nil)
-        .focusedSceneValue(\.showHistory, batch == nil && !choosing ? { showingHistory.toggle() } : nil)   // not over the file sheet
+        .focusedSceneValue(\.showHistory, batch == nil && !choosing ? MenuAction(name: "History", window: id) { showingHistory.toggle() } : nil)   // not over the file sheet
         .task(id: notice) {   // a note, not a state: it goes after a while
             guard notice != nil, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
             notice = nil
@@ -116,6 +117,7 @@ struct ContentView: View {
         inbox.urls = []
     }
 
+    /// Whether `url` is a folder with folders in it, which aren't searched.
     private func hasSubfolders(_ url: URL) -> Bool {
         Files.isFolder(url) && ((try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []).contains(where: Files.isFolder)
     }
