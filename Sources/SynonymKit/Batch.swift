@@ -27,6 +27,7 @@ public final class Batch {
         public var again = false   // renamed before, added back to be named again
         var formerBatch: UUID?     // the batch it was in before this one renamed it, for undo
         public var original: String?   // restoring: the first name, from its mark; undo puts it back
+        var wanted: String?   // the name it was given, before " 2" and the like
 
         public var isProposed: Bool { if case .proposed = status { true } else { false } }
     }
@@ -63,10 +64,13 @@ public final class Batch {
         namer = { _, _ in throw CancellationError() }
         for url in urls {
             let original = (Files.mark(of: url) ?? url.lastPathComponent) as NSString
-            let status = Files.target(for: url, named: original.deletingPathExtension, avoiding: taken).map(Status.proposed) ?? .unchanged
-            items.append(Item(id: url, url: url, status: status, original: original as String))
+            let status = original.lowercased == url.lastPathComponent.lowercased() ? .unchanged   // already at its first name
+                : Files.target(for: url, named: original.deletingPathExtension, avoiding: taken).map(Status.proposed)
+                    ?? .skipped("its original name is taken")   // it's at "… 2" of it already; the mark stays
+            items.append(Item(id: url, url: url, status: status, original: original as String, wanted: original.deletingPathExtension))
         }
         phase = .ready
+        settle()
     }
 
     /// A past batch: the images in its folders that still carry its id, whatever they're called now.
@@ -122,6 +126,7 @@ public final class Batch {
             let status: Status
             do {
                 let name = try await namer(url, items[i].again)
+                items[i].wanted = name
                 status = Files.target(for: url, named: name, avoiding: taken).map(Status.proposed) ?? .unchanged
             } catch {
                 status = .skipped(error.localizedDescription)
@@ -129,16 +134,52 @@ public final class Batch {
             if Task.isCancelled { return }
             items[i].status = status
         }
+        settle()
         phase = .ready
+    }
+
+    /// Works out where every proposal goes, all together. Named one at a time, an image can't know that
+    /// the name it wants belongs to one named later that's moving away: a name a checked image is
+    /// leaving is free. Two images never get the same name. Runs again when what's checked changes.
+    /// Images kept at "… 2" of their name (`.unchanged`) are looked at again too: the name may be free now.
+    public func settle() {
+        let leaving = Set(items.filter { $0.included && $0.isProposed }.map { $0.url.path.lowercased() })
+        let onDisk = Set(folders.flatMap { folder in   // each folder read once, not each name checked on disk
+            ((try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []).map { folder.appendingPathComponent($0).path.lowercased() }
+        })
+        var promised = Set<String>()
+        for included in [true, false] {   // checked ones first: they're the ones that will move
+            for i in items.indices where (items[i].isProposed || items[i].status == .unchanged) && items[i].included == included {
+                guard let wanted = items[i].wanted else { continue }
+                let target = Files.target(for: items[i].url, named: wanted, avoiding: promised, freeing: leaving, onDisk: onDisk)
+                items[i].status = target.map(Status.proposed) ?? .unchanged
+                if included, let target { promised.insert(target.path.lowercased()) }
+            }
+        }
+    }
+
+    /// Moves images one by one, each only once the name it wants is free: an image holding it in this
+    /// batch goes first. Left with a swap (each wants the other's name), the first goes anyway and takes " 2".
+    private func inTurn(_ indices: [Int], wanting want: (Int) -> URL, _ move: (Int) -> Void) {
+        var waiting = indices
+        while !waiting.isEmpty {
+            let free = waiting.filter { i in !waiting.contains { j in j != i && Files.same(items[j].url, want(i)) } }
+            let now = free.isEmpty ? [waiting[0]] : free
+            now.forEach(move)
+            waiting.removeAll(where: now.contains)
+        }
     }
 
     /// Renames what's included, never overwriting. Images whose name was already right get the mark too.
     /// One undo step: undoing it puts every name back and returns to review.
     public func rename() {
+        let moving = items.indices.filter { items[$0].included && items[$0].isProposed }
+        inTurn(moving, wanting: { if case .proposed(let target) = self.items[$0].status { target } else { self.items[$0].url } }) { i in
+            guard case .proposed(let target) = items[i].status else { return }
+            do { try apply(i, to: target) } catch { items[i].status = .failed(error.localizedDescription) }
+        }
         for i in items.indices {
             switch items[i].status {
-            case .proposed(let target) where items[i].included:
-                do { try apply(i, to: target) } catch { items[i].status = .failed(error.localizedDescription) }
             case .unchanged where kind == .restore:
                 items[i].formerBatch = Files.batch(of: items[i].url)
                 Files.removeMark(items[i].url)   // already at its first name: it just counts as new again
@@ -156,11 +197,12 @@ public final class Batch {
 
     /// Puts back every name this batch changed and returns to review, with the same images checked.
     public func putBackAll() {
+        inTurn(items.indices.filter { items[$0].status == .renamed }, wanting: { self.items[$0].id }) { i in
+            let target = items[i].url
+            if (try? revert(i)) != nil { items[i].status = .proposed(target) }
+        }
         for i in items.indices {
             switch items[i].status {
-            case .renamed:
-                let target = items[i].url
-                if (try? revert(i)) != nil { items[i].status = .proposed(target) }
             case .undone(let target):
                 items[i].status = .proposed(target)
                 items[i].included = false
@@ -204,7 +246,10 @@ public final class Batch {
         if kind == .restore {
             items[i].url = try Files.restore(items[i].url)   // the mark goes, and the batch with it
         } else {
-            let free = Files.target(for: items[i].url, named: target.deletingPathExtension().lastPathComponent) ?? target
+            // Settled before, but something may have taken it since: then the given name again, as "… 3", never "… 2 2".
+            let settled = target.deletingPathExtension().lastPathComponent
+            var free = Files.target(for: items[i].url, named: settled) ?? target
+            if free != target { free = Files.target(for: items[i].url, named: items[i].wanted ?? settled) ?? target }
             try Files.rename(items[i].url, to: free)
             items[i].url = free
             Files.setBatch(free, id)

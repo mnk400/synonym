@@ -26,12 +26,20 @@ public enum Files {
     }
 
     /// Where `src` goes when named `name`: same folder and extension, with " 2", " 3"… while that
-    /// name is taken on disk or in `taken` (lowercased paths). Nil when it's the name it has, case aside.
-    public static func target(for src: URL, named name: String, avoiding taken: Set<String> = []) -> URL? {
+    /// name is taken on disk or in `taken` (lowercased paths). A file at one of `freeing` is about to move,
+    /// so its name counts as free. `onDisk` (lowercased paths) stands in for the disk when given.
+    /// Nil when it's the name it has, case aside.
+    public static func target(for src: URL, named name: String, avoiding taken: Set<String> = [], freeing: Set<String> = [],
+                              onDisk: Set<String>? = nil) -> URL? {
         let folder = src.deletingLastPathComponent(), ext = src.pathExtension
         func named(_ n: String) -> URL { folder.appendingPathComponent(ext.isEmpty ? n : "\(n).\(ext)") }
+        func held(_ url: URL) -> Bool {
+            let path = url.path.lowercased()
+            let exists = onDisk.map { $0.contains(path) } ?? FileManager.default.fileExists(atPath: url.path)
+            return taken.contains(path) || (exists && !freeing.contains(path))
+        }
         var target = named(name), k = 2
-        while !same(target, src) && (FileManager.default.fileExists(atPath: target.path) || taken.contains(target.path.lowercased())) {
+        while !same(target, src) && held(target) {
             target = named("\(name) \(k)")
             k += 1
         }

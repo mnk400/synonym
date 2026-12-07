@@ -52,6 +52,9 @@ struct BatchView: View {
         .navigationTitle(title)
         .navigationSubtitle(subtitle)
         .task(id: batch.round) { await batch.name() }
+        .onChange(of: batch.items.map(\.included)) {   // a name freed or held by what's checked
+            if batch.phase == .ready { batch.settle() }   // naming settles when it ends
+        }
         .task(id: cascading) {   // long enough for the last row's turn and its motion
             guard cascading, (try? await Task.sleep(for: .seconds(0.7))) != nil else { return }
             cascading = false

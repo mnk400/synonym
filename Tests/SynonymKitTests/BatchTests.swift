@@ -134,6 +134,52 @@ struct BatchTests {
         #expect(Files.mark(of: image) == "IMG_1.jpg")
     }
 
+    @Test func aNameAnotherImageIsLeavingIsFree() async throws {
+        let first = folder.appendingPathComponent("A_1.jpg"), sky = folder.appendingPathComponent("Sky.jpg")
+        try Data().write(to: first)
+        try Data().write(to: sky)
+        // Named first, A_1 wants "Sky", which Sky.jpg still has; Sky.jpg is named after it, and moves away.
+        let batch = Batch([first, sky]) { url, _ in url.lastPathComponent == "Sky.jpg" ? "Clouds" : "Sky" }
+        await batch.name()
+        #expect(batch.items.map { describe($0.status) } == ["→ Sky.jpg", "→ Clouds.jpg"])
+
+        batch.items[1].included = false   // Sky.jpg stays: its name isn't free after all
+        batch.settle()
+        #expect(describe(batch.items[0].status) == "→ Sky 2.jpg")
+        batch.items[1].included = true
+        batch.settle()
+
+        batch.rename()   // Sky.jpg moves first, so A_1 gets the name
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent("Clouds.jpg").path))
+        #expect(Files.mark(of: sky) == "A_1.jpg")
+        batch.putBackAll()   // and back, in the opposite order
+        #expect(Files.mark(of: first) == nil && Files.mark(of: sky) == nil)
+        #expect(FileManager.default.fileExists(atPath: first.path) && FileManager.default.fileExists(atPath: sky.path))
+    }
+
+    @Test func anImageAtTheSecondOfItsNameTakesTheFirstOnceFree() async throws {
+        let dog = folder.appendingPathComponent("Dog.jpg"), dog2 = folder.appendingPathComponent("Dog 2.jpg")
+        try Data().write(to: dog)
+        try Data().write(to: dog2)
+        // Dog 2 is a dog, Dog is a cat: Dog 2 first stays put ("Dog" is taken), until settling sees Dog is leaving.
+        let batch = Batch([dog, dog2]) { url, _ in url.lastPathComponent == "Dog.jpg" ? "Kitten" : "Dog" }
+        await batch.name()
+        #expect(batch.items.map { describe($0.status) } == ["→ Kitten.jpg", "→ Dog.jpg"])
+        batch.rename()
+        #expect(Files.mark(of: dog) == "Dog 2.jpg" && Files.mark(of: folder.appendingPathComponent("Kitten.jpg")) == "Dog.jpg")
+    }
+
+    @Test func aRestoreToATakenNameKeepsTheMark() throws {
+        let sky = folder.appendingPathComponent("Sky.jpg"), sky2 = folder.appendingPathComponent("Sky 2.jpg")
+        try Data().write(to: sky)
+        try Data().write(to: sky2)
+        Files.mark(sky2, as: "Sky.jpg")   // was Sky.jpg; another image has that name now
+        let restore = Batch(restoring: [sky2])
+        #expect(describe(restore.items[0].status) == "skipped: its original name is taken")
+        restore.rename()
+        #expect(Files.mark(of: sky2) == "Sky.jpg")   // the way back isn't lost
+    }
+
     // MARK: History
 
     /// A batch from history, as the popover opens it.
