@@ -12,11 +12,18 @@ public enum Naming {
     /// `oldName` is without its extension. Screen captures ("Screen Shot …", "Screenshot …",
     /// Windows "Annotation …") have nothing worth keeping but the date.
     static func keep(_ oldName: String) -> Kept {
-        let date = oldName.range(of: #"(19|20)\d\d-\d\d-\d\d"#, options: .regularExpression).map { String(oldName[$0]) }
+        let found = oldName.range(of: datePattern, options: .regularExpression)
+        let date = found.map { String(oldName[$0]).replacingOccurrences(of: #"^(\d{4})-?(\d\d)-?(\d\d)$"#, with: "$1-$2-$3", options: .regularExpression) }
         let isCapture = oldName.range(of: "^(screen ?shot|annotation)", options: [.regularExpression, .caseInsensitive]) != nil
-        let words = isCapture ? "" : cleanWords(date.map { oldName.replacingOccurrences(of: $0, with: " ") } ?? oldName)
+        // The date goes; a name without spaces keeps its look ("beach-sunset-20230714"), so its dashes still become spaces.
+        let rest = found.map { oldName.replacingCharacters(in: $0, with: oldName.contains(" ") ? " " : "-") } ?? oldName
+        let words = isCapture ? "" : cleanWords(rest)
         return Kept(date: date, words: words)
     }
+
+    /// A real date, on its own: 2023-07-14, or 20230714 as cameras and phones write it (IMG_20230714_153012).
+    /// Not 2023-13-45, and not inside a longer number or an ID.
+    private static let datePattern = #"(?<![\dA-Za-z])(19|20)\d\d(-?)(0[1-9]|1[0-2])\2(0[1-9]|[12]\d|3[01])(?![\dA-Za-z])"#
 
     /// "the-metropolitan-museum-of-art-ImbDWisyDtE-unsplash" → "The Metropolitan Museum of Art"
     static func cleanWords(_ old: String) -> String {
@@ -45,7 +52,8 @@ public enum Naming {
 
     /// `[date - ][words - ]caption`, or `[date - ]words` when the old name already says enough.
     /// Too long, the kept words are cut short first: they're what the person already has.
-    static func name(_ kept: Kept, caption: String, nameIsEnough: Bool) -> String {
+    /// Named `again`, the caption always stays: that's what was asked for.
+    static func name(_ kept: Kept, caption: String, nameIsEnough: Bool, again: Bool = false) -> String {
         // "A screenshot of a terminal." → "Terminal"
         var caption = caption.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
             .replacingOccurrences(of: #"^((an?|the|screenshot of|photo of|image of)\s+)+"#, with: "",
@@ -55,8 +63,29 @@ public enum Naming {
         let room = maxBytes - date.utf8.count
         let fitted = fit(caption, bytes: room)
         let words = fit(kept.words, bytes: nameIsEnough ? room : room - fitted.utf8.count - 3)   // 3: " - "
-        let name = words.isEmpty ? fitted : nameIsEnough ? words : "\(words) - \(fitted)"
+        // When one says no more than the other, the longer one is enough: "Blue pattern - Blue pattern on sand".
+        let echo = words.isEmpty || nameIsEnough ? nil
+            : !again && covers(kept.words, fitted) ? fit(kept.words, bytes: room)   // no caption after it, so all the room
+            : covers(fitted, words) ? fitted : nil
+        let name = echo ?? (words.isEmpty ? fitted : nameIsEnough ? words : "\(words) - \(fitted)")
         return (date + name).replacingOccurrences(of: "[/:]", with: "-", options: .regularExpression)
+    }
+
+    /// Whether every word that matters in `short` is also in `long`, plurals and case aside.
+    static func covers(_ long: String, _ short: String) -> Bool {
+        func words(_ s: String) -> Set<String> {
+            let filler: Set = ["a", "an", "the", "of", "with", "and", "in", "on", "at", "over", "by", "for", "to", "from"]
+            return Set(s.lowercased().split { !$0.isLetter && !$0.isNumber }.map { stem(String($0)) }.filter { !filler.contains($0) })
+        }
+        let needed = words(short)
+        return !needed.isEmpty && needed.isSubset(of: words(long))
+    }
+
+    /// "trees" → "tree", "glasses" → "glass"; "glass" stays.
+    private static func stem(_ word: String) -> String {
+        if word.count > 4, word.hasSuffix("es"), ["s", "x", "z", "ch", "sh"].contains(where: word.dropLast(2).hasSuffix) { return String(word.dropLast(2)) }
+        if word.count > 3, word.hasSuffix("s"), !word.hasSuffix("ss") { return String(word.dropLast()) }
+        return word
     }
 
     /// `text` cut at a word boundary to fit in `bytes` of UTF-8.

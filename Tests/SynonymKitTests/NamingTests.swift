@@ -7,7 +7,15 @@ struct NamingTests {
         ("Hiroshi Yoshida - Kumoi Cherry Trees", nil, "Hiroshi Yoshida - Kumoi Cherry Trees"),
         ("IMG_0211", nil, ""),
         ("DSCF4412", nil, ""),
-        ("PXL_20261102_184455123", nil, ""),
+        ("PXL_20261102_184455123", "2026-11-02", ""),
+        ("IMG_20230714_153012", "2023-07-14", ""),
+        ("IMG-20230714-WA0001", "2023-07-14", ""),
+        ("Screenshot_20240301-101500", "2024-03-01", ""),
+        ("Scan 20231399", nil, "Scan"),          // not a date: month 13
+        ("Order 120230714", nil, "Order"),       // part of a longer number
+        ("Part 2023-13-45", nil, "Part"),
+        ("abc20230714def Cat", nil, "Cat"),      // inside an ID
+        ("beach-sunset-20230714", "2023-07-14", "Beach Sunset"),
         ("wallpaper", nil, "Wallpaper"),
         ("download (3)", nil, "Download"),
         ("Holiday 1987 copy final", nil, "Holiday 1987"),
@@ -34,6 +42,20 @@ struct NamingTests {
         #expect(Naming.name(kept, caption: "Snowy peaks", nameIsEnough: false) == "2026-11-14 - Wallpaper - Snowy peaks")
         #expect(Naming.name(kept, caption: "Snowy peaks", nameIsEnough: true) == "2026-11-14 - Wallpaper")
         #expect(Naming.name(.init(date: nil, words: ""), caption: "AC/DC poster: live", nameIsEnough: false) == "AC-DC poster- live")
+    }
+
+    @Test func anOldNameAndCaptionThatSayTheSameAreNotRepeated() {
+        func name(_ words: String, _ caption: String) -> String { Naming.name(.init(date: nil, words: words), caption: caption, nameIsEnough: false) }
+        #expect(name("Abstract blue pattern", "Blue abstract patterns over a desert") == "Blue abstract patterns over a desert")
+        #expect(name("Mountain valley at dusk with clouds and a lake", "Mountain valley at dusk") == "Mountain valley at dusk with clouds and a lake")
+        #expect(name("Hiroshi Yoshida - Kumoi Cherry Trees", "Cherry trees in bloom") == "Hiroshi Yoshida - Kumoi Cherry Trees - Cherry trees in bloom")
+        #expect(name("Holiday", "A beach at sunset") == "Holiday - Beach at sunset")
+        #expect(name("Glass", "Glasses on a table") == "Glasses on a table")
+        let again = Naming.name(.init(date: nil, words: "Hiroshi Yoshida - Kumoi Cherry Trees"), caption: "Cherry trees", nameIsEnough: false, again: true)
+        #expect(again == "Hiroshi Yoshida - Kumoi Cherry Trees - Cherry trees")   // asked for a new name: the caption stays
+
+        let long = (["Sunset beach"] + Array(repeating: "Lorem ipsum", count: 15) + ["Malibu"]).joined(separator: " ")
+        #expect(name(long, "Sunset beach") == long)   // all of it: no caption needs the room
     }
 
     @Test func aLongNameIsCutShortKeepingTheCaption() {

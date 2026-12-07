@@ -48,11 +48,13 @@ extension Naming {
         let kept = keep(old ?? url.deletingPathExtension().lastPathComponent)
         let session = LanguageModelSession(model: .default, instructions: "You help name image files so a person can find them later.")
         do {
-            let answer = try await session.respond(generating: Answer.self) {
+            // Greedy the first time: the same image gets the same answer, so a review doesn't change on a second look.
+            // Named again, it varies: the same answer back would be no use.
+            let answer = try await session.respond(generating: Answer.self, options: again ? GenerationOptions() : GenerationOptions(sampling: .greedy)) {
                 if !kept.words.isEmpty { "The file is currently named: \(kept.words)" }
                 Attachment(imageURL: url)
             }.content
-            return name(kept, caption: answer.caption, nameIsEnough: !again && answer.nameIsEnough)
+            return name(kept, caption: answer.caption, nameIsEnough: !again && answer.nameIsEnough, again: again)
         } catch {
             if case .guardrailViolation = error as? LanguageModelError { throw NamingError.declined }
             throw error
@@ -64,6 +66,6 @@ extension Naming {
 private struct Answer {
     @Guide(description: "A short caption for the image, 3 to 8 words, like the title of a photo rather than a sentence. For a screenshot, name the app or website and what it is about. Only what you can see.")
     var caption: String
-    @Guide(description: "True if the file's current name already says what the image is, such as an artwork's title and artist.")
+    @Guide(description: "True only if the file's current name already says what the image is and matches what you see, such as an artwork's title and artist. False if the name describes something that isn't in the image.")
     var nameIsEnough: Bool
 }
