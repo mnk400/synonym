@@ -9,8 +9,10 @@ struct ItemRow: View {
     let phase: Batch.Phase
     let busy: Bool   // being named right now
     let selected: Bool
+    let order: Int?   // its place in the list while rows move top to bottom; nil the rest of the time
     let putBack: () -> Void
     @State private var hovering = false
+    @State private var shown = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -41,6 +43,16 @@ struct ItemRow: View {
         .frame(height: 44)
         .contentShape(.rect)
         .onHover { hovering = $0 }
+        // Names crossfade in as they arrive; renaming sweeps down the list, a row a moment after the one above.
+        .animation(item.status == .renamed ? cascade(0.03) : ContentView.motion, value: item.status)
+        .opacity(shown || order == nil ? 1 : 0)
+        .onAppear { withAnimation(cascade(0.02)) { shown = true } }   // as the batch opens, rows fade in top to bottom
+    }
+
+    /// The one motion, started `step` later for each row above this one (the first ten), while rows cascade.
+    private func cascade(_ step: Double) -> Animation {
+        guard let order, !reduceMotion else { return ContentView.motion }
+        return ContentView.motion.delay(Double(min(order, 9)) * step)
     }
 
     @ViewBuilder private var trailing: some View {

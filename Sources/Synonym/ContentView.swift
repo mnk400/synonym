@@ -82,7 +82,7 @@ struct ContentView: View {
     private var fit: (height: CGFloat, width: CGFloat?) {
         guard let batch else { return (300, 560) }
         if batch.items.isEmpty { return (100, nil) }   // only the previously renamed row, and no bar
-        let rows = CGFloat(min(batch.items.count, 10)) * 52 + (batch.previous.isEmpty ? 0 : 76)
+        let rows = CGFloat(min(batch.items.count, 10)) * 52 + (batch.previous.isEmpty || batch.phase == .done ? 0 : 76)   // that row goes once renamed
         return (max(300, rows + 84), nil)
     }
 

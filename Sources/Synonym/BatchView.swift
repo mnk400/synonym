@@ -9,12 +9,15 @@ struct BatchView: View {
     let restore: () -> Void
     @State private var selection: URL?
     @State private var preview: URL?
+    @State private var cascading = true   // rows move top to bottom: as the batch opens, and as it's renamed
     @Environment(\.undoManager) private var undoManager
 
     var body: some View {
+        let order = Dictionary(uniqueKeysWithValues: batch.items.enumerated().map { ($1.id, $0) })
         List(selection: $selection) {
             ForEach($batch.items) { $item in
-                ItemRow(item: $item, kind: batch.kind, phase: batch.phase, busy: batch.current == item.id, selected: selection == item.id) {
+                ItemRow(item: $item, kind: batch.kind, phase: batch.phase, busy: batch.current == item.id, selected: selection == item.id,
+                        order: cascading ? order[item.id] : nil) {
                     if !batch.putBack(item.id) { NSSound.beep() }
                 }
             }
@@ -23,6 +26,7 @@ struct BatchView: View {
                     withAnimation(ContentView.motion) { batch.addPrevious() }
                 }
                 .listRowSeparator(.hidden)
+                .transition(.opacity)   // fades out as the batch is renamed
             }
         }
         .defaultScrollAnchor(.top, for: .initialOffset)
@@ -34,7 +38,12 @@ struct BatchView: View {
         }
         .quickLookPreview($preview, in: batch.items.map(\.url))
         .safeAreaBar(edge: .bottom) {
-            if !batch.items.isEmpty { BatchBar(batch: batch, close: close) }   // only previously renamed: nothing to do here
+            if !batch.items.isEmpty {
+                BatchBar(batch: batch, close: close) {
+                    cascading = true
+                    withAnimation(ContentView.motion) { batch.rename() }
+                }
+            }   // only previously renamed: nothing to do here
         }
         .toolbar {
             ToolbarItem(placement: .navigation) { BackButton(action: close) }
@@ -43,6 +52,10 @@ struct BatchView: View {
         .navigationTitle(title)
         .navigationSubtitle(subtitle)
         .task(id: batch.round) { await batch.name() }
+        .task(id: cascading) {   // long enough for the last row's turn and its motion
+            guard cascading, (try? await Task.sleep(for: .seconds(0.7))) != nil else { return }
+            cascading = false
+        }
         .onAppear { batch.undoManager = undoManager }
     }
 
@@ -61,6 +74,8 @@ struct BatchView: View {
 private struct BatchBar: View {
     let batch: Batch
     let close: () -> Void
+    let rename: () -> Void
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 8) {
@@ -74,13 +89,18 @@ private struct BatchBar: View {
                 EmptyView()   // Back stops it
             case .ready:
                 // Images are only ever marked by renaming something; with nothing checked, Back is the way out.
-                Button(batch.kind == .restore ? "Restore \(toApply)" : "Rename \(toApply)") { batch.rename() }
-                    .buttonStyle(.glassProminent)
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(toApply == 0)
+                Button(action: rename) {
+                    Text(batch.kind == .restore ? "Restore \(toApply)" : "Rename \(toApply)")
+                        .contentTransition(reduceMotion ? .opacity : .numericText(value: Double(toApply)))   // the count rolls
+                }
+                .buttonStyle(.glassProminent)
+                .keyboardShortcut(.defaultAction)
+                .disabled(toApply == 0)
+                .animation(ContentView.motion, value: toApply)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .scale(scale: 0.95)))   // in when naming ends
             case .done:
                 if batch.renamed + batch.unchanged > 0 {   // unchanged ones were marked; Undo All takes that off too
-                    Button("Undo All") { batch.putBackAll() }
+                    Button("Undo All") { withAnimation(ContentView.motion) { batch.putBackAll() } }
                 }
                 Button("Done", action: close)
                     .buttonStyle(.glassProminent)
@@ -88,6 +108,7 @@ private struct BatchBar: View {
             }
         }
         .controlSize(.large)
+        .animation(ContentView.motion, value: batch.phase)
         .frame(minHeight: 28)   // a large button's height, so the bar doesn't move when one appears
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
@@ -127,6 +148,7 @@ private struct BatchBar: View {
                 Image(systemName: batch.failed == 0 ? "checkmark" : "exclamationmark.triangle")
                     .foregroundStyle(batch.failed == 0 ? .green : .orange)
             }
+            .transition(reduceMotion ? .opacity : AnyTransition(.symbolEffect(.drawOn)))   // its check drawn on as the batch is renamed
         }
     }
 }
