@@ -20,8 +20,10 @@ struct ItemRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 title
                     .font(.body.weight(.medium))
+                    .help(fullName)   // in full, when the row cuts it short
                 subtitle
                     .font(.subheadline)
+                    .help(subtitle)
                     .foregroundStyle(warning ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
             }
             .lineLimit(1)
@@ -96,6 +98,12 @@ struct ItemRow: View {
         case .proposed: Text(item.id.lastPathComponent)
         case .failed(let reason): Text(kind == .restore ? "Couldn’t restore · \(reason)" : "Couldn’t rename · \(reason)")
         }
+    }
+
+    /// The name the row shows, uncut.
+    private var fullName: String {
+        if case .proposed(let target) = item.status, phase != .done { return target.lastPathComponent }
+        return item.url.lastPathComponent
     }
 
     /// Restoring, another file has the original name, so this one gets " 2".

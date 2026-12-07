@@ -28,6 +28,7 @@ struct WindowFit: NSViewRepresentable {
         }
 
         override func viewDidMoveToWindow() {
+            window?.standardWindowButton(.zoomButton)?.isEnabled = false   // the window fits itself; zoomed, it wouldn't
             DispatchQueue.main.async { self.fit(animated: false) }
         }
 

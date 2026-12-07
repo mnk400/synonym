@@ -1,5 +1,6 @@
 import SwiftUI
 import SynonymKit
+import UniformTypeIdentifiers
 
 /// The window: the drop zone, or the batch being named. Every way in ends at `open`.
 /// The window keeps one width and fits its height to what it shows, growing and shrinking from the top.
@@ -10,6 +11,7 @@ struct ContentView: View {
     @State private var showingHistory = false
     @State private var behind: Batch?   // the review a restore was opened from: Back returns to it
     @State private var unavailable = Naming.onDeviceUnavailable
+    @State private var notice: String?
     @Environment(Inbox.self) private var inbox
     @Environment(History.self) private var history
 
@@ -23,14 +25,13 @@ struct ContentView: View {
                 .transition(.opacity)
             } else {
                 Group {
-                    if let unavailable { UnavailableView(reason: unavailable) } else { DropView(dragging: dragging) { choosing = true } }
+                    if let unavailable { UnavailableView(reason: unavailable) } else { DropView(dragging: dragging, notice: notice) { choosing = true } }
                 }
                     .toolbar(removing: .title)
                     .toolbar {
                         ToolbarSpacer(.flexible)
                         ToolbarItem {
-                            Button("History", systemImage: "clock.arrow.circlepath") { showingHistory.toggle() }
-                                .keyboardShortcut("y")
+                            Button("History", systemImage: "clock.arrow.circlepath") { showingHistory.toggle() }   // ⌘Y is in the File menu
                                 .popover(isPresented: $showingHistory, arrowEdge: .bottom) {
                                     HistoryPopover(history: history) { record in
                                         let batch = Batch(record, history: history)
@@ -61,8 +62,18 @@ struct ContentView: View {
         }
         .onChange(of: inbox.urls, initial: true) { openInbox() }
         .onChange(of: unavailable) { openInbox() }
-        .fileImporter(isPresented: $choosing, allowedContentTypes: [.image, .folder], allowsMultipleSelection: true) { result in
+        .fileImporter(isPresented: $choosing, allowedContentTypes: Self.openable, allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { open(urls) }
+        }
+        .fileDialogMessage("Choose images, or folders of images, to name.")
+        .focusedSceneValue(\.choose, unavailable == nil && batch?.takesImages != false ? {   // only where images can join
+            showingHistory = false
+            choosing = true
+        } : nil)
+        .focusedSceneValue(\.showHistory, batch == nil && !choosing ? { showingHistory.toggle() } : nil)   // not over the file sheet
+        .task(id: notice) {   // a note, not a state: it goes after a while
+            guard notice != nil, (try? await Task.sleep(for: .seconds(6))) != nil else { return }
+            notice = nil
         }
     }
 
@@ -75,6 +86,9 @@ struct ContentView: View {
         return (max(300, rows + 84), nil)
     }
 
+    /// The kinds of image Synonym names, and folders of them.
+    static let openable = Files.imageExtensions.sorted().compactMap { UTType(filenameExtension: $0) } + [.folder]
+
     /// The one motion: a smooth spring, no bounce.
     static let motion = Animation.smooth(duration: 0.35)
 
@@ -85,6 +99,7 @@ struct ContentView: View {
         }
         new?.history = history
         showingHistory = false
+        notice = nil
         behind = review
         withAnimation(Self.motion) { batch = new }
     }
@@ -101,15 +116,24 @@ struct ContentView: View {
         inbox.urls = []
     }
 
+    private func hasSubfolders(_ url: URL) -> Bool {
+        Files.isFolder(url) && ((try? FileManager.default.contentsOfDirectory(at: url, includingPropertiesForKeys: nil)) ?? []).contains(where: Files.isFolder)
+    }
+
     /// While a batch waits for review, new images join it; otherwise they start a new one.
     private func open(_ urls: [URL]) {
         guard unavailable == nil else { return NSSound.beep() }
         if let batch, batch.takesImages {
+            let before = batch.total
             withAnimation(Self.motion) { batch.add(urls) }
+            if batch.total == before { NSSound.beep() }   // nothing new in them
             return
         }
         let new = Batch(urls)
-        guard new.total > 0 else { return NSSound.beep() }
+        guard new.total > 0 else {
+            if batch == nil { notice = urls.contains(where: hasSubfolders) ? "No images there. Subfolders aren’t searched." : "No images there." }
+            return NSSound.beep()
+        }
         show(new)
     }
 }

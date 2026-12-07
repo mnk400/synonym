@@ -8,7 +8,7 @@ public enum Files {
     /// The id of the batch that last renamed an image. History finds a batch's images by it, whatever
     /// they've been renamed to since. It goes with the mark: an image without a mark is in no batch.
     public static let batchKey = "com.manik.synonym-batch#S"
-    static let imageExtensions: Set = ["png", "jpg", "jpeg", "heic", "webp", "gif", "tif", "tiff"]
+    public static let imageExtensions: Set = ["png", "jpg", "jpeg", "heic", "webp", "gif", "tif", "tiff"]
 
     /// The images among `urls`. A folder gives the images directly inside it, in Finder's order.
     public static func images(in urls: [URL]) -> [URL] {
@@ -134,7 +134,7 @@ public enum Files {
 
     static func same(_ a: URL, _ b: URL) -> Bool { a.path.lowercased() == b.path.lowercased() }
 
-    static func isFolder(_ url: URL) -> Bool {
+    public static func isFolder(_ url: URL) -> Bool {
         (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
     }
 

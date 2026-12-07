@@ -3,6 +3,7 @@ import SwiftUI
 /// The empty window: a drop zone for images and folders.
 struct DropView: View {
     let dragging: Bool
+    let notice: String?   // why the last images given didn't open
     let choose: () -> Void
     @Environment(\.colorScheme) private var colorScheme
 
@@ -23,11 +24,11 @@ struct DropView: View {
             } else {
                 Text("Drop images or folders")
                     .font(.headline)
-                Text("or paste them with ⌘V")
+                Text(notice ?? "or paste them with ⌘V")
                     .font(.callout)
-                    .foregroundStyle(.secondary)
-                Button("Choose…", action: choose)
-                    .keyboardShortcut("o")
+                    .foregroundStyle(notice == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
+                    .contentTransition(.opacity)
+                Button("Choose…", action: choose)   // ⌘O is File ▸ Open…
                     .padding(.top, 12)
             }
         }
@@ -40,5 +41,6 @@ struct DropView: View {
         }
         .padding([.horizontal, .bottom], 16)
         .animation(.smooth(duration: 0.15), value: dragging)
+        .animation(.smooth(duration: 0.25), value: notice)
     }
 }
