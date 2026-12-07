@@ -8,6 +8,7 @@ struct ContentView: View {
     @State private var choosing = false
     @State private var dragging = false
     @State private var showingHistory = false
+    @State private var behind: Batch?   // the review a restore was opened from: Back returns to it
     @State private var unavailable = Naming.onDeviceUnavailable
     @Environment(Inbox.self) private var inbox
     @Environment(History.self) private var history
@@ -15,9 +16,10 @@ struct ContentView: View {
     var body: some View {
         Group {
             if let batch {
-                BatchView(batch: batch, close: { show(nil) }) {
-                    show(Batch(restoring: batch.previous))
+                BatchView(batch: batch, close: back) {
+                    show(Batch(restoring: batch.previous), returningTo: batch)
                 }
+                .id(ObjectIdentifier(batch))   // a new view for each batch, so it starts naming and gets the undo manager
                 .transition(.opacity)
             } else {
                 Group {
@@ -52,11 +54,13 @@ struct ContentView: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             unavailable = Naming.onDeviceUnavailable   // back from System Settings, maybe
         }
-        .onChange(of: inbox.urls, initial: true) {
-            guard !inbox.urls.isEmpty else { return }
-            open(inbox.urls)
-            inbox.urls = []
+        .task(id: unavailable) {   // it can come on by itself: a download finishes, a cold start settles
+            while unavailable == .preparing, (try? await Task.sleep(for: .seconds(3))) != nil {
+                unavailable = Naming.onDeviceUnavailable
+            }
         }
+        .onChange(of: inbox.urls, initial: true) { openInbox() }
+        .onChange(of: unavailable) { openInbox() }
         .fileImporter(isPresented: $choosing, allowedContentTypes: [.image, .folder], allowsMultipleSelection: true) { result in
             if case .success(let urls) = result { open(urls) }
         }
@@ -74,11 +78,27 @@ struct ContentView: View {
     /// The one motion: a smooth spring, no bounce.
     static let motion = Animation.smooth(duration: 0.35)
 
-    private func show(_ new: Batch?) {
-        if let batch { batch.undoManager?.removeAllActions(withTarget: batch) }   // its undo steps go with it
+    /// Shows `new`; Back from it returns to `review`. Batches left behind take their undo steps with them.
+    private func show(_ new: Batch?, returningTo review: Batch? = nil) {
+        for case let old? in [batch, behind] where old !== new && old !== review {
+            old.undoManager?.removeAllActions(withTarget: old)
+        }
         new?.history = history
         showingHistory = false
+        behind = review
         withAnimation(Self.motion) { batch = new }
+    }
+
+    /// Back to the review a restore came from, while nothing's restored yet; otherwise to the empty window.
+    private func back() {
+        show(batch?.phase != .done ? behind : nil)
+    }
+
+    /// Images from Finder (Open With, the Dock) wait until Apple Intelligence is ready, as on a cold start.
+    private func openInbox() {
+        guard !inbox.urls.isEmpty, unavailable == nil else { return }
+        open(inbox.urls)
+        inbox.urls = []
     }
 
     /// While a batch waits for review, new images join it; otherwise they start a new one.

@@ -72,15 +72,11 @@ private struct BatchBar: View {
             case .naming:
                 EmptyView()   // Back stops it
             case .ready:
-                if batch.toRename > 0 {
-                    Button(batch.kind == .restore ? "Restore \(batch.toRename)" : "Rename \(batch.toRename)") { batch.rename() }
-                        .buttonStyle(.glassProminent)
-                        .keyboardShortcut(.defaultAction)
-                } else {
-                    Button("Done") { batch.rename(); close() }
-                        .buttonStyle(.glassProminent)
-                        .keyboardShortcut(.defaultAction)
-                }
+                // Images are only ever marked by renaming something; with nothing checked, Back is the way out.
+                Button(batch.kind == .restore ? "Restore \(toApply)" : "Rename \(toApply)") { batch.rename() }
+                    .buttonStyle(.glassProminent)
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(toApply == 0)
             case .done:
                 if batch.renamed + batch.unchanged > 0 {   // unchanged ones were marked; Undo All takes that off too
                     Button("Undo All") { batch.putBackAll() }
@@ -97,6 +93,10 @@ private struct BatchBar: View {
     }
 
     private var verb: String { batch.kind == .restore ? "Restored" : "Renamed" }
+
+    /// A restore also counts images already at their original name: restoring takes their mark off.
+    private var toApply: Int { batch.toRename + (batch.kind == .restore ? batch.unchanged : 0) }
+    private var applied: Int { batch.renamed + (batch.kind == .restore ? batch.unchanged : 0) }
 
     @ViewBuilder private var status: some View {
         switch batch.phase {
@@ -118,9 +118,9 @@ private struct BatchBar: View {
         case .done:
             Label {
                 if batch.failed == 0 {
-                    Text("\(verb) \(plural(batch.renamed, "image"))")
+                    Text("\(verb) \(plural(applied, "image"))")
                 } else {
-                    Text("\(verb) \(batch.renamed) of \(plural(batch.renamed + batch.failed, "image"))")
+                    Text("\(verb) \(applied) of \(plural(applied + batch.failed, "image"))")
                 }
             } icon: {
                 Image(systemName: batch.failed == 0 ? "checkmark" : "exclamationmark.triangle")

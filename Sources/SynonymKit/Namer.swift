@@ -13,18 +13,22 @@ public enum NamingError: LocalizedError {
 extension Naming {
     public enum Unavailable: Sendable {
         case off         // Apple Intelligence is turned off
-        case preparing   // the model is still downloading or getting ready
-        case ineligible  // this Mac can't run it, or its model can't read images
+        case preparing   // the model is still downloading or getting ready (also right after launch)
+        case ineligible  // this Mac can't run it
     }
+
+    private static let launched = Date.now   // set by the first check, at launch
 
     /// Why this Mac's on-device model can't name images right now; nil when it can.
     public static var onDeviceUnavailable: Unavailable? {
+        let settling = Date.now < launched + 60   // right after launch, an unclear state may still settle
         let model = SystemLanguageModel.default
         switch model.availability {
-        case .available: return model.capabilities.contains(.vision) ? nil : .ineligible
+        case .available where model.capabilities.contains(.vision): return nil
         case .unavailable(.appleIntelligenceNotEnabled): return .off
         case .unavailable(.modelNotReady): return .preparing
-        case .unavailable: return .ineligible
+        case .unavailable(.deviceNotEligible): return .ineligible
+        default: return settling ? .preparing : .ineligible
         }
     }
 
