@@ -40,7 +40,7 @@ struct FilesTests {
 
     @Test func renamesMarksAndNeverOverwrites() throws {
         let src = try file("IMG_1.jpg"), taken = try file("Cat.jpg")
-        #expect(throws: POSIXError.self) { try Files.rename(src, to: taken) }
+        #expect(throws: Files.MoveError.self) { try Files.rename(src, to: taken) }
         let cat2 = folder.appendingPathComponent("Cat 2.jpg")
         try Files.rename(src, to: cat2)
         #expect(try names() == ["Cat 2.jpg", "Cat.jpg"])

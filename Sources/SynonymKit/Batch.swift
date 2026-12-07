@@ -26,6 +26,7 @@ public final class Batch {
         public var included = true
         public var again = false   // renamed before, added back to be named again
         var formerBatch: UUID?     // the batch it was in before this one renamed it, for undo
+        public var original: String?   // restoring: the first name, from its mark; undo puts it back
 
         public var isProposed: Bool { if case .proposed = status { true } else { false } }
     }
@@ -63,7 +64,7 @@ public final class Batch {
         for url in urls {
             let original = (Files.mark(of: url) ?? url.lastPathComponent) as NSString
             let status = Files.target(for: url, named: original.deletingPathExtension, avoiding: taken).map(Status.proposed) ?? .unchanged
-            items.append(Item(id: url, url: url, status: status))
+            items.append(Item(id: url, url: url, status: status, original: original as String))
         }
         phase = .ready
     }
@@ -214,9 +215,8 @@ public final class Batch {
     /// Moves an image back to the name it had in this batch, and into the batch it was in before.
     /// Undoing a restore puts its mark back too.
     private func revert(_ i: Int) throws {
-        let restored = items[i].url.lastPathComponent
         items[i].url = try Files.undo(items[i].url, to: items[i].id.lastPathComponent)
-        if kind == .restore { Files.mark(items[i].url, as: restored) }
+        if kind == .restore, let original = items[i].original { Files.mark(items[i].url, as: original) }   // not where it landed: that may be "… 2"
         if let former = items[i].formerBatch, Files.mark(of: items[i].url) != nil {
             Files.setBatch(items[i].url, former)
         } else {

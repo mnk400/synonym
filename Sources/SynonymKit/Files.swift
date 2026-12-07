@@ -112,10 +112,24 @@ public enum Files {
 
     /// `rename(2)` that fails rather than replace an existing file.
     static func move(_ src: URL, to dst: URL) throws {
-        let result = src.withUnsafeFileSystemRepresentation { s in
-            dst.withUnsafeFileSystemRepresentation { d in renamex_np(s!, d!, UInt32(RENAME_EXCL)) }
+        let error = src.withUnsafeFileSystemRepresentation { s in
+            dst.withUnsafeFileSystemRepresentation { d in renamex_np(s!, d!, UInt32(RENAME_EXCL)) == 0 ? 0 : errno }   // read before anything resets it
         }
-        if result != 0 { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+        if error != 0 { throw MoveError(code: POSIXErrorCode(rawValue: error) ?? .EIO) }
+    }
+
+    /// Why a rename didn't happen, said plainly: it ends "Couldn’t rename · …".
+    struct MoveError: LocalizedError {
+        let code: POSIXErrorCode
+        var errorDescription: String? {
+            switch code {
+            case .ENOENT: "it’s no longer in this folder"
+            case .EEXIST: "that name was just taken"
+            case .ENAMETOOLONG: "the name is too long"
+            case .EACCES, .EPERM, .EROFS: "no permission to rename it"
+            default: POSIXError(code).localizedDescription
+            }
+        }
     }
 
     static func same(_ a: URL, _ b: URL) -> Bool { a.path.lowercased() == b.path.lowercased() }

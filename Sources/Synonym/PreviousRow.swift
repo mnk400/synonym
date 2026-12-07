@@ -4,6 +4,7 @@ import SwiftUI
 /// their original names put back. When nothing is new, it's the whole list.
 struct PreviousRow: View {
     let images: [URL]
+    let alone: Bool   // nothing new beside it
     let restore: () -> Void
     let renameAgain: () -> Void
 
@@ -21,16 +22,16 @@ struct PreviousRow: View {
             VStack(alignment: .leading, spacing: 3) {
                 Text("\(images.count) previously renamed")
                     .font(.body.weight(.medium))
-                Text("Left out of this batch")
+                Text(alone ? "Nothing new to name" : "Left out of this batch")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
             .lineLimit(1)
             Spacer(minLength: 8)
-            Button("Restore Names", action: restore)
-                .help("Put back the original names of these \(plural(images.count, "image")), after you see them")
+            Button(one ? "Restore Name" : "Restore Names", action: restore)
+                .help(one ? "Review its original name, then put it back" : "Review their original names, then put them back")
             Button("Rename Again", action: renameAgain)
-                .help("Name these \(plural(images.count, "image")) again")
+                .help(one ? "Name it again" : "Name them again")
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(10)   // even all round: it's its own box, not lined up with the rows
@@ -40,4 +41,6 @@ struct PreviousRow: View {
         }
         .padding(.vertical, 6)
     }
+
+    private var one: Bool { images.count == 1 }
 }

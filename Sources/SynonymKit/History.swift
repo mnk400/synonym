@@ -36,16 +36,20 @@ public final class History {
     func record(_ batch: Batch) {
         guard batch.kind == .rename else { return }
         let known = records.first { $0.id == batch.id }?.folders ?? []   // kept, even one that can't be read now
+        let renamed = batch.items.filter { $0.status == .renamed }.map { $0.url.deletingLastPathComponent() }
         records.removeAll { $0.id == batch.id }
         if let date = batch.date, batch.renamed > 0 {
-            records.append(Record(id: batch.id, date: date, folders: known + batch.folders.filter { !known.contains($0) }, count: batch.renamed))
+            // Folders it no longer has renamed images in go; ones it can't see now (not in this batch) stay.
+            var folders = known.filter { renamed.contains($0) || !batch.folders.contains($0) }
+            for folder in renamed where !folders.contains(folder) { folders.append(folder) }
+            records.append(Record(id: batch.id, date: date, folders: folders, count: batch.renamed))
             records.sort { $0.date > $1.date }
             records = Array(records.prefix(Self.limit))
         }
         save()
     }
 
-    /// Counts each batch's images again; those with none left go. Images leave a batch when they're
+    /// Counts each batch's images again, and keeps only the folders they're in; entries with none left go. Images leave a batch when they're
     /// put back, restored, renamed by a later batch, moved out of the folder or deleted.
     /// An entry with a folder out of reach (an unmounted drive, no access) is left as it is. Each folder is read once.
     public func refresh() {
@@ -55,6 +59,8 @@ public final class History {
             let found = records[i].folders.map { scans[$0] }
             guard !found.contains(where: { $0 == nil }) else { continue }
             records[i].count = found.reduce(0) { $0 + ($1?[records[i].id]?.count ?? 0) }
+            let id = records[i].id
+            records[i].folders.removeAll { scans[$0]?[id] == nil }   // only folders it still has images in
         }
         records.removeAll { $0.count == 0 }
         save()

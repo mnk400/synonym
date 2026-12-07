@@ -123,6 +123,17 @@ struct BatchTests {
         #expect(Files.mark(of: folder.appendingPathComponent("Cat.jpg")) == "Cat.jpg")
     }
 
+    @Test func undoingARestoreToATakenNameKeepsTheFirstName() throws {
+        let image = folder.appendingPathComponent("Coast.jpg")
+        try Data().write(to: image)
+        Files.mark(image, as: "IMG_1.jpg")   // and IMG_1.jpg is another image now
+        let restore = Batch(restoring: [image])
+        #expect(restore.items[0].status == .proposed(folder.appendingPathComponent("IMG_1 2.jpg")))
+        restore.rename()
+        restore.putBackAll()
+        #expect(Files.mark(of: image) == "IMG_1.jpg")
+    }
+
     // MARK: History
 
     /// A batch from history, as the popover opens it.
@@ -254,6 +265,27 @@ struct BatchTests {
         try FileManager.default.removeItem(at: folder)   // gone for good
         history.refresh()
         #expect(history.records.isEmpty)
+    }
+
+    @Test func historyKeepsOnlyFoldersWithRenamedImages() async throws {
+        let other = folder.appendingPathComponent("Other")
+        try FileManager.default.createDirectory(at: other, withIntermediateDirectories: true)
+        try Data().write(to: other.appendingPathComponent("IMG_9.jpg"))
+        let history = History(file: nil)
+        let batch = Batch([folder, other], namer: namer)
+        batch.history = history
+        await batch.name()
+        func inOther(_ item: Batch.Item) -> Bool { item.id.deletingLastPathComponent().lastPathComponent == "Other" }
+        for i in batch.items.indices { batch.items[i].included = inOther(batch.items[i]) }
+        batch.rename()
+        #expect(history.records.first?.folders.map(\.lastPathComponent) == ["Other"])   // nothing renamed in the first
+
+        batch.putBackAll()
+        for i in batch.items.indices { batch.items[i].included = true }
+        batch.rename()
+        #expect(history.records.first?.folders.count == 2)
+        batch.putBack(try #require(batch.items.first(where: inOther)).id)
+        #expect(history.records.first?.folders.map(\.lastPathComponent) == [folder.lastPathComponent])
     }
 
     @Test func aFinderCopyIsNotASecondImage() async throws {

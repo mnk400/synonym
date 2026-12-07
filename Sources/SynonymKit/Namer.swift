@@ -1,13 +1,19 @@
 import Foundation
 import FoundationModels
+import ImageIO
 
 /// Suggests a new name for an image, without the extension. `again`: the image was renamed
 /// before and is being named again. A plain function, so tests and previews can hand in a fake one.
 public typealias Namer = @Sendable (_ url: URL, _ again: Bool) async throws -> String
 
 public enum NamingError: LocalizedError {
-    case declined
-    public var errorDescription: String? { "the model declined it" }
+    case declined, unreadable
+    public var errorDescription: String? {
+        switch self {
+        case .declined: "the model declined it"
+        case .unreadable: "not a readable image"
+        }
+    }
 }
 
 extension Naming {
@@ -35,6 +41,9 @@ extension Naming {
     /// The on-device model captions the image; the rules do the rest. Named again, an image starts
     /// from its first original name (the current one is the model's own work) and always gets a new caption.
     public static let onDevice: Namer = { url, again in
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil), CGImageSourceGetCount(source) > 0 else {
+            throw NamingError.unreadable   // an image's extension, but not an image
+        }
         let old = again ? Files.mark(of: url).map { ($0 as NSString).deletingPathExtension } : nil
         let kept = keep(old ?? url.deletingPathExtension().lastPathComponent)
         let session = LanguageModelSession(model: .default, instructions: "You help name image files so a person can find them later.")

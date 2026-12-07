@@ -19,7 +19,7 @@ struct BatchView: View {
                 }
             }
             if !batch.previous.isEmpty && batch.phase != .done {
-                PreviousRow(images: batch.previous, restore: restore) {
+                PreviousRow(images: batch.previous, alone: batch.items.isEmpty, restore: restore) {
                     withAnimation(ContentView.motion) { batch.addPrevious() }
                 }
                 .listRowSeparator(.hidden)
@@ -46,13 +46,14 @@ struct BatchView: View {
         .onAppear { batch.undoManager = undoManager }
     }
 
-    private var title: String { folderTitle(batch.folders, images: batch.total) }
+    private var title: String { folderTitle(batch.folders) }
 
     private var subtitle: String {
         if batch.reopened, batch.phase == .done, let date = batch.date {
             return "Renamed \(when(date, midSentence: true))"
         }
-        return batch.folders.count == 1 ? plural(batch.total, "image") : plural(batch.folders.count, "folder")
+        if batch.kind == .restore { return "Back to original names" }   // looks like a rename otherwise
+        return plural(batch.total, "image")
     }
 }
 

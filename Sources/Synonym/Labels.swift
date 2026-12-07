@@ -5,9 +5,15 @@ func plural(_ count: Int, _ word: String) -> String {
     "\(count) \(word)\(count == 1 ? "" : "s")"
 }
 
-/// The folder's name when there's one, else "12 images".
-func folderTitle(_ folders: [URL], images: Int) -> String {
-    folders.count == 1 ? FileManager.default.displayName(atPath: folders[0].path) : plural(images, "image")
+/// "Trip", "Trip and Beach", "Trip and 2 more".
+func folderTitle(_ folders: [URL]) -> String {
+    let names = folders.map { FileManager.default.displayName(atPath: $0.path) }
+    switch names.count {
+    case 0: return "Images"
+    case 1: return names[0]
+    case 2: return "\(names[0]) and \(names[1])"
+    default: return "\(names[0]) and \(names.count - 1) more"
+    }
 }
 
 /// "Today at 10:31 AM", "Yesterday at…", "Dec 3, 2026 at…"; lowercase in the middle of a sentence.

@@ -42,7 +42,7 @@ struct HistoryPopover: View {
                         .resizable()
                         .frame(width: 32, height: 32)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(folderTitle(record.folders, images: record.count))
+                        Text(folderTitle(record.folders))
                             .font(.body.weight(.medium))
                         Text("\(record.count) renamed · \(when(record.date))")
                             .font(.subheadline)

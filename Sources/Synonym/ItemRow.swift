@@ -1,7 +1,8 @@
 import SwiftUI
 import SynonymKit
 
-/// One image: checkbox, thumbnail, the new name over the old one.
+/// One image: thumbnail, the new name over the old one, and its state on the right: a checkbox
+/// while reviewing, a checkmark once renamed that turns into Put Back on hover.
 struct ItemRow: View {
     @Binding var item: Batch.Item
     let kind: Batch.Kind
@@ -14,8 +15,6 @@ struct ItemRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            leading
-                .frame(width: 16)
             Thumbnail(url: item.url, size: 40)
                 .opacity(dimmed ? 0.5 : 1)
             VStack(alignment: .leading, spacing: 3) {
@@ -28,33 +27,41 @@ struct ItemRow: View {
             .lineLimit(1)
             .truncationMode(.middle)
             .opacity(dimmed ? 0.5 : 1)
-            Spacer(minLength: 0)
-            if item.status == .renamed {
-                // Shows on hover, or when the row is selected for the keyboard.
-                Button("Put Back \(item.id.lastPathComponent)", systemImage: "arrow.uturn.backward", action: putBack)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .help("Put back \(item.id.lastPathComponent)")
-                    .opacity(hovering || selected ? 1 : 0)
-                    .animation(.easeOut(duration: 0.12), value: hovering)
+            .accessibilityElement(children: .combine)   // one element: the new name and the old
+            .accessibilityActions {   // on the name, so VoiceOver offers it once
+                if item.status == .renamed { Button("Put Back Name", action: putBack) }
             }
+            Spacer(minLength: 8)
+            trailing
+                .frame(width: 20)
+                .animation(.easeOut(duration: 0.12), value: hovering || selected)
         }
         .frame(height: 44)
         .contentShape(.rect)
         .onHover { hovering = $0 }
     }
 
-    @ViewBuilder private var leading: some View {
+    @ViewBuilder private var trailing: some View {
         if item.status == .renamed {
-            Image(systemName: "checkmark")
-                .fontWeight(.semibold)
-                .foregroundStyle(.green)
+            if hovering || selected {   // or selected, for the keyboard
+                Button("Put Back \(item.id.lastPathComponent)", systemImage: "arrow.uturn.backward", action: putBack)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.borderless)
+                    .help("Put back \(item.id.lastPathComponent)")
+                    .transition(.opacity)
+            } else {
+                Image(systemName: "checkmark")
+                    .fontWeight(.semibold)
+                    .foregroundStyle(.green)
+                    .accessibilityLabel("Renamed")
+                    .transition(.opacity)
+            }
         } else if item.isProposed && phase != .done {
-            Toggle("Rename \(item.id.lastPathComponent)", isOn: $item.included)
+            Toggle(kind == .restore ? "Restore \(item.id.lastPathComponent)" : "Rename \(item.id.lastPathComponent)", isOn: $item.included)
                 .toggleStyle(.checkbox)
                 .labelsHidden()
         } else {
-            Color.clear   // holds the column, so thumbnails line up
+            Color.clear   // holds the column, so names don't shift as checkboxes come and go
         }
     }
 
@@ -79,13 +86,22 @@ struct ItemRow: View {
     private var subtitle: Text {
         switch item.status {
         case .pending: Text(item.id.lastPathComponent)
-        case .proposed: Text(phase == .done ? "Not renamed" : item.id.lastPathComponent)
+        case .proposed where phase == .done: Text(kind == .restore ? "Not restored" : "Not renamed")
+        case .proposed(let target) where kind == .restore && originalTaken(target):
+            Text("\(item.id.lastPathComponent) · \(item.original ?? "") is taken")
         case .unchanged: Text(kind == .restore ? "Has its original name" : "Already well named")
         case .skipped(let reason): Text("Skipped · \(reason)")
         case .renamed: Text("was \(item.id.lastPathComponent)")
         case .undone: Text("Name put back")
-        case .failed(let reason): Text("Couldn't rename · \(reason)")
+        case .proposed: Text(item.id.lastPathComponent)
+        case .failed(let reason): Text(kind == .restore ? "Couldn’t restore · \(reason)" : "Couldn’t rename · \(reason)")
         }
+    }
+
+    /// Restoring, another file has the original name, so this one gets " 2".
+    private func originalTaken(_ target: URL) -> Bool {
+        guard let original = item.original else { return false }
+        return (original as NSString).deletingPathExtension.lowercased() != target.deletingPathExtension().lastPathComponent.lowercased()
     }
 
     /// The name, with its extension dimmed.
