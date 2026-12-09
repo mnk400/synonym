@@ -8,6 +8,9 @@ public enum Files {
     /// The id of the batch that last renamed an image. History finds a batch's images by it, whatever
     /// they've been renamed to since. It goes with the mark: an image without a mark is in no batch.
     public static let batchKey = "com.manik.synonym-batch#S"
+    /// An automation has looked at this image (§10): written just before it's named, never removed, so an image
+    /// put back, renamed by hand, or that failed isn't taken again. No `#S`: it stays on this Mac. The value is the date.
+    static let seenKey = "com.manik.synonym-seen"
     public static let imageExtensions: Set = ["png", "jpg", "jpeg", "heic", "webp", "gif", "tif", "tiff"]
 
     /// The images among `urls`. A folder gives the images directly inside it, in Finder's order.
@@ -84,6 +87,13 @@ public enum Files {
         remove(batchKey, from: url)
     }
 
+    // MARK: Seen
+
+    static func seen(_ url: URL) -> Bool { read(seenKey, of: url) != nil }
+
+    /// False when it can't be written (exFAT, some shares): then the image can't be remembered, so it's left alone.
+    static func markSeen(_ url: URL) -> Bool { write(seenKey, Date.now.ISO8601Format(), to: url) }
+
     // MARK: The batch
 
     /// Nil without a mark too, in case something else (like the script) took the mark off.
@@ -97,19 +107,24 @@ public enum Files {
     // MARK: Extended attributes
 
     private static func read(_ key: String, of url: URL) -> String? {
-        url.withUnsafeFileSystemRepresentation { path -> String? in
+        data(key, of: url).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    private static func data(_ key: String, of url: URL) -> Data? {
+        url.withUnsafeFileSystemRepresentation { path -> Data? in
             guard let path else { return nil }
             let size = getxattr(path, key, nil, 0, 0, 0)
             guard size >= 0 else { return nil }
             var bytes = [UInt8](repeating: 0, count: size)
             guard getxattr(path, key, &bytes, size, 0, 0) == size else { return nil }
-            return String(decoding: bytes, as: UTF8.self)
+            return Data(bytes)
         }
     }
 
-    private static func write(_ key: String, _ value: String, to url: URL) {
+    @discardableResult
+    private static func write(_ key: String, _ value: String, to url: URL) -> Bool {
         let bytes = Array(value.utf8)
-        _ = url.withUnsafeFileSystemRepresentation { setxattr($0!, key, bytes, bytes.count, 0, 0) }
+        return url.withUnsafeFileSystemRepresentation { setxattr($0!, key, bytes, bytes.count, 0, 0) } == 0
     }
 
     private static func remove(_ key: String, from url: URL) {
@@ -144,6 +159,20 @@ public enum Files {
 
     public static func isFolder(_ url: URL) -> Bool {
         (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true
+    }
+
+    /// A screenshot: macOS says so on the file (`kMDItemIsScreenCapture`, whatever the name, in any language),
+    /// or its name does (Windows' too).
+    static func isScreenCapture(_ url: URL) -> Bool {
+        if let data = data("com.apple.metadata:kMDItemIsScreenCapture", of: url),
+           let flag = try? PropertyListSerialization.propertyList(from: data, format: nil) as? Bool, flag { return true }
+        return Naming.isScreenCapture(url.deletingPathExtension().lastPathComponent)
+    }
+
+    /// Only a placeholder on disk, its contents still in the cloud (iCloud, other file providers).
+    static func isDataless(_ url: URL) -> Bool {
+        var info = stat()
+        return stat(url.path, &info) == 0 && info.st_flags & UInt32(SF_DATALESS) != 0
     }
 
     static func isImage(_ url: URL) -> Bool {

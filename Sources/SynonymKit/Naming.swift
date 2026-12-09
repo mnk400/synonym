@@ -11,14 +11,19 @@ public enum Naming {
 
     /// `oldName` is without its extension. Screen captures ("Screen Shot …", "Screenshot …",
     /// Windows "Annotation …") have nothing worth keeping but the date.
-    static func keep(_ oldName: String) -> Kept {
+    static func keep(_ oldName: String, capture: Bool = false) -> Kept {
         let found = oldName.range(of: datePattern, options: .regularExpression)
         let date = found.map { String(oldName[$0]).replacingOccurrences(of: #"^(\d{4})-?(\d\d)-?(\d\d)$"#, with: "$1-$2-$3", options: .regularExpression) }
-        let isCapture = oldName.range(of: "^(screen ?shot|annotation)", options: [.regularExpression, .caseInsensitive]) != nil
+        let isCapture = capture || isScreenCapture(oldName)   // a screenshot named in another language says so on the file
         // The date goes; a name without spaces keeps its look ("beach-sunset-20230714"), so its dashes still become spaces.
         let rest = found.map { oldName.replacingCharacters(in: $0, with: oldName.contains(" ") ? " " : "-") } ?? oldName
         let words = isCapture ? "" : cleanWords(rest)
         return Kept(date: date, words: words)
+    }
+
+    /// A screen capture's name (without its extension): "Screen Shot …", "Screenshot …", Windows "Annotation …".
+    static func isScreenCapture(_ name: String) -> Bool {
+        name.range(of: "^(screen ?shot|annotation)", options: [.regularExpression, .caseInsensitive]) != nil
     }
 
     /// A real date, on its own: 2023-07-14, or 20230714 as cameras and phones write it (IMG_20230714_153012).

@@ -10,6 +10,7 @@ struct SynonymApp: App {
             ContentView()
                 .environment(appDelegate.inbox)
                 .environment(appDelegate.history)
+                .environment(appDelegate.automations)
                 .windowFullScreenBehavior(.disabled)   // a small window with one width: nothing to fill a screen with
         }
         .windowResizability(.contentMinSize)
@@ -59,7 +60,21 @@ extension FocusedValues {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let inbox = Inbox()
-    let history = History()
+    let history: History
+    let automations: Automations
+
+    override init() {
+        history = History()
+        automations = Automations(history: history)   // starts watching right away, window or not
+    }
+
+    /// Opened at login for its automations: no window. The Dock icon opens it.
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        guard event?.eventID == kAEOpenApplication,
+              event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem else { return }
+        DispatchQueue.main.async { NSApp.windows.forEach { $0.close() } }
+    }
 
     func application(_ application: NSApplication, open urls: [URL]) {
         inbox.urls += urls

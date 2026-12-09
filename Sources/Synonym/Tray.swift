@@ -3,12 +3,22 @@ import SwiftUI
 /// The panels that open from the pill of buttons at the toolbar's trailing end. A case adds a button to the pill;
 /// the window supplies the panel's content.
 enum Tray: CaseIterable, Identifiable {
-    case history
+    case automations, history
 
     var id: Self { self }
-    var title: String { switch self { case .history: "History" } }
-    var symbol: String { switch self { case .history: "clock.arrow.circlepath" } }
-    var width: CGFloat { switch self { case .history: 320 } }
+    var title: String {
+        switch self {
+        case .automations: "Automations"
+        case .history: "History"
+        }
+    }
+    var symbol: String {
+        switch self {
+        case .automations: "wand.and.sparkles"
+        case .history: "clock.arrow.circlepath"
+        }
+    }
+    var width: CGFloat { 320 }
 }
 
 /// Which tray is open. The toolbar's buttons observe it themselves: the toolbar doesn't redraw its items from

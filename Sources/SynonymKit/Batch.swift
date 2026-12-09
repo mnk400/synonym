@@ -50,7 +50,7 @@ public final class Batch {
     public var history: History?
     private let namer: Namer
 
-    public init(_ urls: [URL], namer: @escaping Namer = Naming.onDevice) {
+    public init(_ urls: [URL], namer: @escaping Namer = NamingQueue.shared.namer(.window)) {
         id = UUID()
         kind = .rename
         reopened = false

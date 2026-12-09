@@ -8,10 +8,13 @@ public typealias Namer = @Sendable (_ url: URL, _ again: Bool) async throws -> S
 
 public enum NamingError: LocalizedError {
     case declined, unreadable
+    /// Asked too often, while Synonym isn't in front: try again then (or in a minute).
+    case rateLimited(until: Date?)
     public var errorDescription: String? {
         switch self {
         case .declined: "the model declined it"
         case .unreadable: "not a readable image"
+        case .rateLimited: "the model is busy, try again in a moment"
         }
     }
 }
@@ -45,7 +48,7 @@ extension Naming {
             throw NamingError.unreadable   // an image's extension, but not an image
         }
         let old = again ? Files.mark(of: url).map { ($0 as NSString).deletingPathExtension } : nil
-        let kept = keep(old ?? url.deletingPathExtension().lastPathComponent)
+        let kept = keep(old ?? url.deletingPathExtension().lastPathComponent, capture: Files.isScreenCapture(url))
         let session = LanguageModelSession(model: .default, instructions: "You help name image files so a person can find them later.")
         do {
             // Greedy the first time: the same image gets the same answer, so a review doesn't change on a second look.
@@ -56,7 +59,11 @@ extension Naming {
             }.content
             return name(kept, caption: answer.caption, nameIsEnough: !again && answer.nameIsEnough, again: again)
         } catch {
-            if case .guardrailViolation = error as? LanguageModelError { throw NamingError.declined }
+            switch error as? LanguageModelError {
+            case .guardrailViolation: throw NamingError.declined
+            case .rateLimited(let limit): throw NamingError.rateLimited(until: limit.resetDate)
+            default: break
+            }
             throw error
         }
     }

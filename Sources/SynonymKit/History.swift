@@ -35,6 +35,8 @@ public final class History {
     /// history. Restores aren't kept: they're already the way back.
     func record(_ batch: Batch) {
         guard batch.kind == .rename else { return }
+        // Reopened from history, its list is from then: an automation may have added to its entry since. Counted from disk.
+        if batch.reopened { return refresh(only: batch.id) }
         let known = records.first { $0.id == batch.id }?.folders ?? []   // kept, even one that can't be read now
         let renamed = batch.items.filter { $0.status == .renamed }.map { $0.url.deletingLastPathComponent() }
         records.removeAll { $0.id == batch.id }
@@ -49,13 +51,27 @@ public final class History {
         save()
     }
 
+    /// One more image renamed by an automation's batch for the day, in `folder`. Its entry stays on top while it's in use.
+    func add(_ id: UUID, folder: URL, date: Date = .now) {
+        if let i = records.firstIndex(where: { $0.id == id }) {
+            records[i].count += 1
+            records[i].date = date
+            if !records[i].folders.contains(folder) { records[i].folders.append(folder) }
+        } else {
+            records.append(Record(id: id, date: date, folders: [folder], count: 1))
+        }
+        records.sort { $0.date > $1.date }
+        records = Array(records.prefix(Self.limit))
+        save()
+    }
+
     /// Counts each batch's images again, and keeps only the folders they're in; entries with none left go. Images leave a batch when they're
     /// put back, restored, renamed by a later batch, moved out of the folder or deleted.
     /// An entry with a folder out of reach (an unmounted drive, no access) is left as it is. Each folder is read once.
-    public func refresh() {
+    public func refresh(only id: UUID? = nil) {
         var scans: [URL: [UUID: Set<String>]] = [:]
-        for folder in Set(records.flatMap(\.folders)) { scans[folder] = Self.scan(folder) }
-        for i in records.indices {
+        for folder in Set(records.filter { id == nil || $0.id == id }.flatMap(\.folders)) { scans[folder] = Self.scan(folder) }
+        for i in records.indices where id == nil || records[i].id == id {
             let found = records[i].folders.map { scans[$0] }
             guard !found.contains(where: { $0 == nil }) else { continue }
             records[i].count = found.reduce(0) { $0 + ($1?[records[i].id]?.count ?? 0) }
