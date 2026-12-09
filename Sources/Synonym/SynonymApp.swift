@@ -11,6 +11,7 @@ struct SynonymApp: App {
                 .environment(appDelegate.inbox)
                 .environment(appDelegate.history)
                 .environment(appDelegate.automations)
+                .environment(appDelegate.presence)
                 .windowFullScreenBehavior(.disabled)   // a small window with one width: nothing to fill a screen with
         }
         .windowResizability(.contentMinSize)
@@ -18,6 +19,14 @@ struct SynonymApp: App {
         .restorationBehavior(.disabled)   // always opens as the empty window
         .windowToolbarStyle(.unified)
         .commands { MenuCommands() }
+
+        let presence = appDelegate.presence, inMenuBar = presence.inMenuBar   // read here, so the scene follows it
+        MenuBarExtra(isInserted: Binding(get: { inMenuBar }, set: { presence.removedFromMenuBar = !$0 })) {
+            StatusMenu(automations: appDelegate.automations, inbox: appDelegate.inbox)
+        } label: {
+            Image(nsImage: .menuBarGlyph)
+                .accessibilityLabel("Synonym")
+        }
     }
 }
 
@@ -52,28 +61,35 @@ extension FocusedValues {
     @Entry var showHistory: MenuAction?
 }
 
-/// Images handed over by Finder (Open With, drops on the Dock icon) until the window takes them.
-/// With the window closed, SwiftUI opens it again for them.
+/// What the window is handed from outside until it takes it: images from Finder's Open With (with the window
+/// closed, SwiftUI opens it again for them), a tray from the menu bar item.
 @Observable final class Inbox {
     var urls: [URL] = []
+    var tray: Tray?
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     let inbox = Inbox()
     let history: History
     let automations: Automations
+    let presence: Presence
 
     override init() {
         history = History()
         automations = Automations(history: history)   // starts watching right away, window or not
+        presence = Presence(automations: automations)
     }
 
-    /// Opened at login for its automations: no window. The Dock icon opens it.
+    /// Opened at login for its automations: no window, so only the menu bar item. Out of the Dock right away, not
+    /// once the window has gone: the launch event can't be read any sooner, so the Dock icon may still show for a moment.
     func applicationDidFinishLaunching(_ notification: Notification) {
         let event = NSAppleEventManager.shared().currentAppleEvent
         guard event?.eventID == kAEOpenApplication,
               event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem else { return }
-        DispatchQueue.main.async { NSApp.windows.forEach { $0.close() } }
+        presence.windowOpen = false
+        DispatchQueue.main.async {   // the window, not the menu bar item's
+            NSApp.windows.filter { $0.styleMask.contains(.titled) }.forEach { $0.close() }
+        }
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {

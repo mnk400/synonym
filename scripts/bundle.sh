@@ -2,14 +2,16 @@
 # Builds Synonym.app from the Swift package and installs it to ~/Applications.
 #
 #   scripts/bundle.sh                     signed with the first Apple Development identity
+#   CONFIG=debug scripts/bundle.sh        a debug build, installed the same way
 #   SIGN_IDENTITY=- scripts/bundle.sh     ad-hoc (macOS forgets folder-access grants on every build)
 #
 # A stable identity matters: folder-access grants (Downloads, Desktop…) are tied to the code signature.
 set -euo pipefail
 cd "${0:A:h}/.."
 
-swift build -c release --product Synonym
-bin=$(swift build -c release --show-bin-path)
+config=${CONFIG:-release}
+swift build -c $config --product Synonym
+bin=$(swift build -c $config --show-bin-path)
 app=build/Synonym.app
 
 rm -rf $app

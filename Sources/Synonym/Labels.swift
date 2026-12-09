@@ -1,3 +1,4 @@
+import SynonymKit
 import Foundation
 
 /// "1 image", "7 images".
@@ -30,4 +31,26 @@ private func relative(_ context: Formatter.Context) -> DateFormatter {
     formatter.doesRelativeDateFormatting = true
     formatter.formattingContext = context
     return formatter
+}
+
+/// "today", "yesterday", "on Dec 6": an automation's day in History, mid-sentence.
+func onDay(_ date: Date) -> String {
+    let calendar = Calendar.current
+    if calendar.isDateInToday(date) { return "today" }
+    if calendar.isDateInYesterday(date) { return "yesterday" }
+    let thisYear = calendar.isDate(date, equalTo: .now, toGranularity: .year)
+    return "on " + date.formatted(thisYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year())
+}
+
+extension Automations {
+    /// "Screenshots", or the folder's name.
+    func title(_ automation: Automation) -> String {
+        automation.kind == .screenshots ? "Screenshots" : FileManager.default.displayName(atPath: automation.folder.path)
+    }
+
+    /// Where it watches, as Finder's path bar says it: "iCloud Drive › Downloads", "Pictures › Screenshots".
+    func location(_ automation: Automation) -> String {
+        let names = FileManager.default.componentsToDisplay(forPath: automation.folder.path) ?? [automation.folder.lastPathComponent]
+        return names.suffix(2).joined(separator: " › ")
+    }
 }

@@ -2,7 +2,7 @@ import SwiftUI
 import SynonymKit
 
 /// Folders whose new images are renamed as they arrive, in the Automations tray (§10). Each row: what it
-/// watches, today's count, a switch; the rest in its context menu. The tray sets the width.
+/// watches and where, a switch; the rest in its context menu. What they renamed is in History. The tray sets the width.
 struct AutomationsPanel: View {
     let automations: Automations
     /// Opens a batch of images already in a folder, to review like any other.
@@ -52,16 +52,15 @@ struct AutomationsPanel: View {
             HStack(spacing: 10) {
                 icon.frame(width: 32, height: 32)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(automation.kind == .screenshots ? "Screenshots" : folderName)
+                    Text(automations.title(automation))
                         .font(.body.weight(.medium))
-                    Text(status)
+                    Text(automations.location(automation))
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .contentTransition(.numericText())
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
-                Toggle(automation.kind == .screenshots ? "Screenshots" : folderName, isOn: Binding(
+                Toggle(automations.title(automation), isOn: Binding(
                     get: { automation.on },
                     set: { on in withAnimation(ContentView.motion) { automations.set(automation.id, on: on) } }))
                     .toggleStyle(.switch)
@@ -82,23 +81,11 @@ struct AutomationsPanel: View {
             }
         }
 
-        private var folderName: String { FileManager.default.displayName(atPath: automation.folder.path) }
-
         /// Finder's icon for a folder; the Screenshot app's for screenshots, so both are full-color icons of one size.
         private var icon: some View {
             let screenshot = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.screenshot.launcher")
             let path = automation.kind == .screenshots ? screenshot?.path ?? automation.folder.path : automation.folder.path
             return Image(nsImage: NSWorkspace.shared.icon(forFile: path)).resizable()
-        }
-
-        /// "Desktop · 14 renamed today" for screenshots, which can go anywhere (but not "Screenshots · …" twice);
-        /// "Off" when off.
-        private var status: String {
-            guard automation.on else { return "Off" }
-            let renamed = automations.renamedToday(automation)
-            let today = renamed == 0 ? "Nothing new today" : "\(renamed) renamed today"
-            let showFolder = automation.kind == .screenshots && folderName.localizedCaseInsensitiveCompare("Screenshots") != .orderedSame
-            return showFolder ? "\(folderName) · \(today)" : today
         }
     }
 }

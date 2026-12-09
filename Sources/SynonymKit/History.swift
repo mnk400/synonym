@@ -12,6 +12,8 @@ public final class History {
         /// Where its images are. The images themselves carry the batch's id (`Files.batchKey`).
         public var folders: [URL]
         public var count: Int
+        /// The automation whose renames for a day this is; nil for a batch from the window.
+        public var automation: UUID? = nil
     }
 
     public private(set) var records: [Record] = []
@@ -51,14 +53,15 @@ public final class History {
         save()
     }
 
-    /// One more image renamed by an automation's batch for the day, in `folder`. Its entry stays on top while it's in use.
-    func add(_ id: UUID, folder: URL, date: Date = .now) {
+    /// One more image renamed by `automation`'s batch for the day, in `folder`. Its entry stays on top while it's in use.
+    func add(_ id: UUID, folder: URL, automation: UUID, date: Date = .now) {
         if let i = records.firstIndex(where: { $0.id == id }) {
             records[i].count += 1
+            records[i].automation = automation
             records[i].date = date
             if !records[i].folders.contains(folder) { records[i].folders.append(folder) }
         } else {
-            records.append(Record(id: id, date: date, folders: [folder], count: 1))
+            records.append(Record(id: id, date: date, folders: [folder], count: 1, automation: automation))
         }
         records.sort { $0.date > $1.date }
         records = Array(records.prefix(Self.limit))

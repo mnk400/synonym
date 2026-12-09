@@ -217,7 +217,7 @@ struct RunnerTests {
         for name in ["A.png", "B.png"] {
             Files.mark(url(name), as: "IMG_\(name)")
             Files.setBatch(url(name), batch)
-            history.add(batch, folder: folder)
+            history.add(batch, folder: folder, automation: UUID())
         }
         #expect(history.records.count == 1 && history.records[0].count == 2 && history.records[0].folders == [folder])
         #expect(Batch(history.records[0], history: history).items.count == 2)   // opens like any batch

@@ -33,12 +33,6 @@ public final class Automations {
     public private(set) var list: [Automation] = []
     public var hasScreenshots: Bool { list.contains { $0.kind == .screenshots } }
 
-    /// Renamed today and still renamed: History's count for today's batch, so putting back takes them off.
-    public func renamedToday(_ automation: Automation) -> Int {
-        guard let day = automation.day, Calendar.current.isDateInToday(day.date) else { return 0 }
-        return history.records.first { $0.id == day.batch }?.count ?? 0
-    }
-
     @ObservationIgnored private let history: History
     @ObservationIgnored private let runner: Runner
     @ObservationIgnored private let file: URL?
@@ -176,7 +170,7 @@ public final class Automations {
         guard let i = list.firstIndex(where: { $0.id == id }) else { return }
         if list[i].day.map({ !Calendar.current.isDateInToday($0.date) }) ?? true { list[i].day = Day(date: .now, batch: UUID()) }
         Files.setBatch(url, list[i].day!.batch)
-        history.add(list[i].day!.batch, folder: url.deletingLastPathComponent())
+        history.add(list[i].day!.batch, folder: url.deletingLastPathComponent(), automation: id)
         save()
     }
 

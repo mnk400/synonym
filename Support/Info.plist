@@ -18,7 +18,7 @@
     <string>27.0</string>
     <key>LSApplicationCategoryType</key>
     <string>public.app-category.photography</string>
-    <!-- Open With, and drops on the Dock icon: images and folders. Alternate: never the default app. -->
+    <!-- Open With: images and folders. Alternate: never the default app. -->
     <key>CFBundleDocumentTypes</key>
     <array>
         <dict>

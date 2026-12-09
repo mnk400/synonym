@@ -17,6 +17,7 @@ struct ContentView: View {
     @Environment(Inbox.self) private var inbox
     @Environment(History.self) private var history
     @Environment(Automations.self) private var automations
+    @Environment(Presence.self) private var presence
 
     var body: some View {
         Group {
@@ -64,7 +65,10 @@ struct ContentView: View {
                 unavailable = Naming.onDeviceUnavailable
             }
         }
+        .onAppear { presence.windowOpen = true }
+        .onDisappear { presence.windowOpen = false }
         .onChange(of: inbox.urls, initial: true) { openInbox() }
+        .onChange(of: inbox.tray, initial: true) { openTray() }
         .onChange(of: unavailable) { openInbox() }
         .fileImporter(isPresented: $choosing, allowedContentTypes: picking == .folder ? [.folder] : Self.openable,
                       allowsMultipleSelection: picking == .images) { result in
@@ -98,9 +102,7 @@ struct ContentView: View {
     /// What a tray shows may have changed while it was shut: images left their batches, screenshots moved.
     private func refresh(_ tray: Tray) {
         switch tray {
-        case .automations:   // its counts are History's
-            automations.followScreenshots()
-            history.refresh()
+        case .automations: automations.followScreenshots()
         case .history: history.refresh()
         }
     }
@@ -137,7 +139,17 @@ struct ContentView: View {
         show(batch?.phase != .done ? behind : nil)
     }
 
-    /// Images from Finder (Open With, the Dock) wait until Apple Intelligence is ready, as on a cold start.
+    /// A tray asked for from the menu bar item opens over the drop zone; a batch on screen, or the open panel, stays.
+    /// Refreshed here: in a window that has only just opened, the tray's own `willOpen` may not be set yet.
+    private func openTray() {
+        guard let tray = inbox.tray else { return }
+        inbox.tray = nil
+        guard batch == nil, !choosing else { return }
+        refresh(tray)
+        trays.show(tray)
+    }
+
+    /// Images from Finder (Open With) wait until Apple Intelligence is ready, as on a cold start.
     private func openInbox() {
         guard !inbox.urls.isEmpty, unavailable == nil else { return }
         open(inbox.urls)

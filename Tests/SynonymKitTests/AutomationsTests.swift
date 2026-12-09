@@ -34,12 +34,12 @@ struct AutomationsTests {
         try await arrive("IMG_1.png", in: automations, event: 10)
         try await arrive("IMG_2.png", in: automations, event: 11)
 
-        #expect(automations.renamedToday(automations.list[0]) == 2)
         #expect(history.records.count == 1 && history.records[0].count == 2)
+        #expect(history.records[0].automation == automations.list[0].id)   // shown as the automation's day
         let batch = Batch(history.records[0], history: history)   // put back like any batch
         #expect(Set(batch.items.map(\.url.lastPathComponent)) == ["Fog.png", "Fog 2.png"])
         #expect(batch.putBack(batch.items[0].id))
-        #expect(automations.renamedToday(automations.list[0]) == 1)   // put back: no longer counted
+        #expect(history.records[0].count == 1 && history.records[0].automation != nil)   // put back: no longer counted
         #expect(automations.alreadyHere(automations.list[0].id).map(\.lastPathComponent) == ["Old.png"])
     }
 
@@ -59,9 +59,14 @@ struct AutomationsTests {
         try await arrive("IMG_1.png", in: first, event: 42)
 
         let again = automations()
-        #expect(again.list.map(\.folder) == [folder] && again.renamedToday(again.list[0]) == 1)
+        #expect(again.list.map(\.folder) == [folder])
         let saved = try JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any]
         #expect(saved?["lastEvent"] as? UInt64 == 42)   // the next launch starts after it
+        let more = folder.appendingPathComponent("IMG_2.png")
+        try Data("x".utf8).write(to: more)
+        again.changed(.init(paths: [more.path], lost: false, last: 43))
+        await runner.settled()
+        #expect(history.records.count == 1 && history.records[0].count == 2)   // still today's one entry
     }
 
     @Test func offRenamesNothing() async throws {
