@@ -336,8 +336,9 @@ let automations = home.appending(path: "Library/Application Support/Synonym/Auto
     try shoot(synonym, "undo.png")
     try await synonym.quit()
 
-    // The Automations tray, in the window's corner. The rest of the window runs off the left and the bottom.
-    stage.set(CGSize(width: 500, height: 258), look: CGPoint(x: 1, y: 0))
+    // The Automations tray. The window runs off the bottom. The site opens this and undo.png 640 wide, so they're
+    // taken at that size: any smaller and they'd be stretched.
+    stage.set(CGSize(width: 640, height: 330), look: CGPoint(x: 1, y: 0))
     synonym = try await Synonym()
     size = try await synonym.size()
     try await synonym.place(CGPoint(x: stage.frame.maxX - 40 - size.width, y: stage.frame.minY + 40))

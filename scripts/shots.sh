@@ -38,7 +38,7 @@ $work/shots $app scripts/shots/backdrop.webp scripts/shots/images $work/$USER $w
 mov=$work/raw/rename.mov
 source $work/raw/times   # listed, ready, end
 ffmpeg -v error -y -i $mov -vf "fps=30,trim=start=${ready}" -frames:v 1 $work/window.png
-cwebp -quiet -q 88 -sharp_yuv $work/window.png -o $out/window.webp
+cwebp -quiet -q 94 -sharp_yuv $work/window.png -o $out/window.webp
 # The window closes and opens again as it's handed the folder: the held frame has to be after that.
 ffmpeg -v error -y -i $mov -vf "fps=30,trim=start=${listed}" -frames:v 1 $work/listed.png
 alike=$(ffmpeg -hide_banner -i $work/listed.png -i $work/window.png -lavfi ssim -f null - 2>&1 | sed -n 's/.*All:\([0-9.]*\).*/\1/p')
@@ -50,13 +50,13 @@ ffmpeg -v error -y -i $mov -an -filter_complex "
     [c]trim=start=${listed}:end=${ready},setpts=PTS-STARTPTS[name];
     [wait][name]concat=n=2,fps=30,settb=1/30[open];
     [rename][open]xfade=transition=fade:duration=0.4:offset=$(( end - ready - 0.45 ))" \
-    -c:v libx264 -preset slow -crf 21 -pix_fmt yuv420p \
+    -c:v libx264 -preset slow -crf 16 -pix_fmt yuv420p \
     -color_primaries bt709 -color_trc bt709 -colorspace bt709 -movflags +faststart $out/rename.mp4
 
 for png in $work/raw/*.png; do
     # From the display's colours to the web's.
     sips --matchTo '/System/Library/ColorSync/Profiles/sRGB Profile.icc' $png >/dev/null
-    cwebp -quiet -q 88 -sharp_yuv $png -o $out/${png:t:r}.webp
+    cwebp -quiet -q 94 -sharp_yuv $png -o $out/${png:t:r}.webp
 done
 echo "Done: $out"
 ls -lh $out | awk 'NR > 1 { print "  " $9, $5 }'
