@@ -32,6 +32,13 @@ macbook info.png                         →  Macbook Info - Macbook with a city
 
 macOS 27 with Apple Intelligence turned on.
 
+## Install
+
+1. Download the `.dmg` from [Releases](https://github.com/mnk400/synonym/releases/latest)
+2. Open it and drag Synonym to Applications
+
+> **Note:** Synonym isn't notarized, so macOS blocks it the first time. Open it once, then go to System Settings > Privacy & Security and click Open Anyway, or run `xattr -cr /Applications/Synonym.app`.
+
 ## Build
 
 ```sh
